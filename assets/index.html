@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0B0E14" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <title>ORBITALDROP</title>
+  <style>
+    :root {
+      --bg: #05070B;
+      --card: #0B0E14;
+      --card2: #0D131F;
+      --border: #1E2532;
+      --text: #F4F6FA;
+      --muted: #7D889C;
+      --accent: #FF5A1F;
+      --accent2: #38BDF8;
+      --danger: #EF4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 16px;
+      max-width: 640px;
+      margin-inline: auto;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--card2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .pill.ok { color: #6ee7b7; border-color: rgba(16,185,129,0.4); }
+    .pill.ok .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .pill.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+    .pill.err .dot { background: var(--danger); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h2 { margin: 0 0 10px; font-size: 15px; font-weight: 700; color: #f8fafc; display: flex; justify-content: space-between; align-items: center; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      border: none; border-radius: 12px; padding: 12px 16px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #04131c; text-decoration: none;
+    }
+    .btn.secondary {
+      background: var(--card2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; font-size: 13px;
+    }
+    .btn.full { width: 100%; }
+    .btn:active { transform: scale(0.98); }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 14px;
+      padding: 20px 14px;
+      text-align: center;
+      background: rgba(23, 35, 61, 0.4);
+      cursor: pointer;
+    }
+    .dropzone.drag { border-color: var(--accent); background: rgba(16, 185, 129, 0.08); }
+
+    .item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; background: var(--card2);
+      border: 1px solid var(--border); margin-top: 8px;
+    }
+    .item-meta { min-width: 0; flex: 1; }
+    .item-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-sub { font-size: 12px; color: var(--muted); }
+
+    progress { width: 100%; height: 8px; border-radius: 99px; overflow: hidden; margin-top: 6px; accent-color: var(--accent); }
+    textarea, input[type="text"], input[type="tel"] {
+      width: 100%; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); padding: 11px 12px; font-size: 14px;
+      font-family: inherit;
+    }
+    .row { display: flex; gap: 8px; margin-top: 8px; }
+    .hidden { display: none !important; }
+    .note-text { white-space: pre-wrap; word-break: break-word; font-size: 13px; margin: 4px 0 0; }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: #1e293b; color: #f8fafc; border: 1px solid var(--border);
+      padding: 9px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45); z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/icon.svg" width="28" height="28" alt="" />
+      <span>ORBITALDROP</span>
+    </div>
+    <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">Connecting...</span></div>
+  </header>
+
+  <section id="pairCard" class="card hidden">
+    <h2>Pair with Windows PC</h2>
+    <p class="muted" style="margin-top:0">Enter the 6-digit PIN shown in the OrbitalDrop desktop window (or scan the QR code).</p>
+    <div class="row">
+      <input id="pinInput" type="tel" inputmode="numeric" maxlength="6" placeholder="6-digit PIN" />
+      <button id="pairBtn" class="btn" style="flex-shrink:0">Pair</button>
+    </div>
+    <div id="pairErr" class="muted" style="color:#fca5a5;margin-top:8px"></div>
+  </section>
+
+  <main id="mainApp" class="hidden">
+    <section class="card">
+      <h2><span>Send to PC</span><span id="pcLabel" class="muted"></span></h2>
+      <input id="fileInput" type="file" multiple class="hidden" />
+      <div id="dropzone" class="dropzone">
+        <div style="font-weight:600;margin-bottom:4px">Tap to pick photos, videos, or files</div>
+        <div class="muted">Streams directly to your PC over Wi-Fi TCP (no multicast needed)</div>
+      </div>
+      <div id="uploadQueue"></div>
+    </section>
+
+    <section class="card">
+      <h2><span>From PC (Download)</span><span id="offeredCount" class="muted">0 files</span></h2>
+      <div id="offeredList" class="muted">Drop files onto OrbitalDrop on Windows to send them here.</div>
+    </section>
+
+    <section class="card">
+      <h2><span>Notes &amp; Links (Two-Way)</span></h2>
+      <textarea id="noteInput" rows="2" placeholder="Type or paste text / link to send to PC..."></textarea>
+      <div class="row">
+        <button id="sendNoteBtn" class="btn full">Send Text to PC</button>
+      </div>
+      <div id="notesList"></div>
+    </section>
+
+    <section class="card">
+      <h2><span>Received on PC</span><span id="recvCount" class="muted">0 files</span></h2>
+      <div id="recvList" class="muted">No files uploaded yet.</div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+
+    const TOKEN_KEY = 'sendme_device_token';
+    let token = localStorage.getItem(TOKEN_KEY) || '';
+    let ws = null;
+    let reconnectTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return n + ' B';
+      const u = ['KB', 'MB', 'GB', 'TB'];
+      let i = -1;
+      do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+      return n.toFixed(1) + ' ' + u[i];
+    }
+
+    function setStatus(kind, text) {
+      const pill = $('statusPill');
+      pill.className = 'pill ' + (kind || '');
+      $('statusText').textContent = text;
+    }
+
+    async function apiFetch(url, opts = {}) {
+      const headers = new Headers(opts.headers || {});
+      if (token) headers.set('Authorization', 'Bearer ' + token);
+      return fetch(url, { ...opts, headers, credentials: 'same-origin' });
+    }
+
+    async function tryBootstrap() {
+      const params = new URLSearchParams(location.search);
+      const qrToken = params.get('token');
+      if (qrToken) {
+        const res = await fetch('/api/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qr_token: qrToken, device_label: navigator.platform || 'Phone' })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          token = data.token;
+          localStorage.setItem(TOKEN_KEY, token);
+          history.replaceState({}, '', '/');
+        }
+      }
+      await loadState();
+    }
+
+    async function loadState() {
+      try {
+        const res = await apiFetch('/api/state');
+        if (res.status === 401) {
+          $('pairCard').classList.remove('hidden');
+          $('mainApp').classList.add('hidden');
+          setStatus('err', 'Pairing required');
+          return;
+        }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        $('pairCard').classList.add('hidden');
+        $('mainApp').classList.remove('hidden');
+        renderState(data);
+        connectWs();
+      } catch (e) {
+        setStatus('err', 'Offline — check Wi-Fi');
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(loadState, 2500);
+      }
+    }
+
+    function renderState(data) {
+      $('pcLabel').textContent = data.device_name + ' (' + data.lan_ip + ')';
+      $('offeredCount').textContent = data.offered_files.length + ' file(s)';
+      $('recvCount').textContent = data.received_files.length + ' file(s)';
+
+      const offeredEl = $('offeredList');
+      if (!data.offered_files.length) {
+        offeredEl.innerHTML = '<div class="muted">Drop files onto OrbitalDrop on Windows to download them here.</div>';
+      } else {
+        offeredEl.innerHTML = '';
+        for (const f of data.offered_files) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `
+            <div class="item-meta">
+              <div class="item-title"></div>
+              <div class="item-sub"></div>
+            </div>
+            <a class="btn secondary" download>Download</a>
+          `;
+          row.querySelector('.item-title').textContent = f.name;
+          row.querySelector('.item-sub').textContent = fmtBytes(f.size) + ' • ' + f.added_at;
+          row.querySelector('a').href = '/api/download/' + encodeURIComponent(f.id) + '?token=' + encodeURIComponent(token);
+          offeredEl.appendChild(row);
+        }
+      }
+
+      const recvEl = $('recvList');
+      if (!data.received_files.length) {
+        recvEl.innerHTML = '<div class="muted">No files uploaded yet.</div>';
+      } else {
+        recvEl.innerHTML = '';
+        for (const f of data.received_files) {
+          const row = document.createElement('div');
+          row.className = 'item';
+          row.innerHTML = `<div class="item-meta"><div class="item-title"></div><div class="item-sub"></div></div>`;
+          row.querySelector('.item-title').textContent = f.name;
+          row.querySelector('.item-sub').textContent = fmtBytes(f.size) + ' • ' + f.received_at;
+          recvEl.appendChild(row);
+        }
+      }
+
+      const notesEl = $('notesList');
+      notesEl.innerHTML = '';
+      for (const m of data.messages) {
+        const row = document.createElement('div');
+        row.className = 'item';
+        row.innerHTML = `
+          <div class="item-meta">
+            <div class="item-sub"></div>
+            <div class="note-text"></div>
+          </div>
+          <button class="btn secondary">Copy</button>
+        `;
+        row.querySelector('.item-sub').textContent = m.from + ' • ' + m.created_at;
+        row.querySelector('.note-text').textContent = m.text;
+        row.querySelector('button').onclick = async () => {
+          try { await navigator.clipboard.writeText(m.text); showToast('Copied'); }
+          catch { showToast('Copy failed — select manually'); }
+        };
+        notesEl.appendChild(row);
+      }
+    }
+
+    function connectWs() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      ws = new WebSocket(proto + location.host + '/api/ws?token=' + encodeURIComponent(token));
+      ws.onopen = () => setStatus('ok', 'Connected');
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'state_changed') loadState();
+        } catch {}
+      };
+      ws.onclose = () => {
+        setStatus('err', 'Reconnecting...');
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(loadState, 2000);
+      };
+    }
+
+    $('pairBtn').onclick = async () => {
+      const pin = $('pinInput').value.trim();
+      $('pairErr').textContent = '';
+      const res = await fetch('/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin, device_label: navigator.platform || 'Phone' })
+      });
+      if (!res.ok) {
+        $('pairErr').textContent = 'Invalid PIN. Check the SendMe window on Windows.';
+        return;
+      }
+      const data = await res.json();
+      token = data.token;
+      localStorage.setItem(TOKEN_KEY, token);
+      showToast('Paired!');
+      await loadState();
+    };
+
+    $('sendNoteBtn').onclick = async () => {
+      const txt = $('noteInput').value.trim();
+      if (!txt) return;
+      const res = await apiFetch('/api/text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: txt })
+      });
+      if (res.ok) {
+        $('noteInput').value = '';
+        showToast('Sent to PC');
+        await loadState();
+      }
+    };
+
+    function uploadFiles(files) {
+      for (const file of files) {
+        const card = document.createElement('div');
+        card.className = 'item';
+        card.style.display = 'block';
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px">
+            <div class="item-title"></div>
+            <div class="item-sub" data-pct>0%</div>
+          </div>
+          <progress max="100" value="0"></progress>
+        `;
+        card.querySelector('.item-title').textContent = file.name;
+        $('uploadQueue').prepend(card);
+
+        const xhr = new XMLHttpRequest();
+        const t0 = performance.now();
+        xhr.open('POST', '/api/upload-raw?name=' + encodeURIComponent(file.name) + '&size=' + encodeURIComponent(file.size));
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.upload.onprogress = (e) => {
+          if (!e.lengthComputable) return;
+          const pct = Math.round((e.loaded / e.total) * 100);
+          const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+          const mbps = (e.loaded / (1024 * 1024) / sec).toFixed(1);
+          card.querySelector('progress').value = pct;
+          card.querySelector('[data-pct]').textContent = pct + '% • ' + mbps + ' MB/s';
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            card.querySelector('progress').value = 100;
+            card.querySelector('[data-pct]').textContent = 'Done (' + fmtBytes(file.size) + ')';
+            showToast('Uploaded ' + file.name);
+            loadState();
+          } else {
+            card.querySelector('[data-pct]').textContent = 'Failed (' + xhr.status + ')';
+          }
+        };
+        xhr.onerror = () => {
+          card.querySelector('[data-pct]').textContent = 'Network error';
+        };
+        xhr.send(file);
+      }
+    }
+
+    const dz = $('dropzone');
+    dz.onclick = () => $('fileInput').click();
+    $('fileInput').onchange = (e) => {
+      if (e.target.files.length) uploadFiles(e.target.files);
+      e.target.value = '';
+    };
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
+    dz.ondragleave = () => dz.classList.remove('drag');
+    dz.ondrop = (e) => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+    };
+
+    tryBootstrap();
+  </script>
+</body>
+</html>
