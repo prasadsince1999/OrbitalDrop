@@ -2,6 +2,17 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v25.1 — Pixel-Locked 3-Tier Alignment & Refreshed HQ WebP Demos (2026-12-22)
+
+### Fixed
+- **Unified right-column alignment & footer clearance (`desktop/src/ui.rs`)**:
+  - Fixed `strip_h` (`22.0` → actual `24.0`), `Transit` bottom-control budget (`86/114` → `102/132`), and added strict `set_min_size`/`set_max_size` bounds + `4px` footer margin so `LAUNCH` and `STAGED…RTN` never push down onto the footer divider.
+  - Moved `Retrieve`'s primary CTA (`SYNC DROP` / `RETRIEVE N PAYLOADS` / `OPEN DROP BAY`) outside `ORBITAL INBOX` directly below `ARMED…BAY` — matching `Transit` 1:1 with identical left/right edges, `7px` gaps, and bottom edges flush with the left radar bay.
+  - Passed explicit `strip_w` into `render_stage_strip_synced` (absorbing remainder width in the 4th pill for `0.0px` right-edge drift) and harmonized corner radii (`12px` bays/cards, `6px` sequencer pills, `10px` CTAs).
+- Re-recorded both `520×912` animated WebP demos (`demo-launch.webp`, `demo-retrieve.webp`) and refreshed `windows-transit.png` / `windows-retrieve.png` from the fixed build.
+
+---
+
 ## v25 — Native BLE Discovery Beacon → Wi-Fi Handoff, `DOCK` / `ABORT` & HQ Animated WebP Demos (2026-12-22)
 
 ### Added

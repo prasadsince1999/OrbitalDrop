@@ -1089,7 +1089,7 @@ impl SendMeApp {
             Vec::new()
         };
         let total_bytes: u64 = staged.iter().map(|f| f.size).sum();
-        let avail_h = ui.available_height().max(390.0);
+        let avail_h = (ui.available_height() - 4.0).max(390.0);
 
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -1109,20 +1109,22 @@ impl SendMeApp {
                 &display_colors,
             );
 
-            // RIGHT COLUMN: Payload Staging + 2x2 Matrix + 4-Stage Strip + Launch CTA
+            // RIGHT COLUMN: Pixel-locked 3-tier stack matching Retrieve 1:1
+            // [PAYLOAD STAGING card] -> gap(7) -> [4-stage strip(24)] -> gap(7) -> [LAUNCH CTA(36)]
             let right_w = ui.available_width();
             ui.vertical(|ui| {
                 ui.set_width(right_w);
-                ui.spacing_mut().item_spacing.y = 6.0;
+                let gap = 7.0_f32;
+                let cta_h = 36.0_f32;
+                let strip_h = 24.0_f32;
+                ui.spacing_mut().item_spacing.y = gap;
 
-                let cta_h = 36.0;
-                let strip_h = 22.0;
-                // Reserve exact frame height so the card never expands over tabs or pushes CTA off-screen.
-                let outer_card_h = (avail_h - cta_h - strip_h - 14.0).max(250.0);
-                let inner_pad = 9.0;
-                let content_h = (outer_card_h - inner_pad * 2.0 - 2.0).max(220.0);
-                let bottom_controls_h = if self.show_text_composer { 114.0 } else { 86.0 };
-                let list_h = (content_h - 22.0 - bottom_controls_h).max(76.0);
+                let outer_card_h = (avail_h - gap - strip_h - gap - cta_h).max(250.0);
+                let inner_pad = 9.0_f32;
+                let inner_w = (right_w - inner_pad * 2.0 - 2.0).max(160.0);
+                let inner_h = (outer_card_h - inner_pad * 2.0 - 2.0).max(200.0);
+                let bottom_controls_h = if self.show_text_composer { 132.0 } else { 102.0 };
+                let list_h = (inner_h - 24.0 - bottom_controls_h).max(60.0);
 
                 let border_col = if is_dragging {
                     pal.orange
@@ -1132,11 +1134,12 @@ impl SendMeApp {
 
                 egui::Frame::new()
                     .fill(pal.card)
-                    .corner_radius(CornerRadius::same(14))
+                    .corner_radius(CornerRadius::same(12))
                     .stroke(Stroke::new(1.0_f32, border_col))
                     .inner_margin(egui::Margin::same(inner_pad as i8))
                     .show(ui, |ui| {
-                        ui.set_width((right_w - inner_pad * 2.0 - 2.0).max(160.0));
+                        ui.set_min_size(Vec2::new(inner_w, inner_h));
+                        ui.set_max_size(Vec2::new(inner_w, inner_h));
                         ui.spacing_mut().item_spacing.y = 4.0;
 
                         // Staging header (with History icon matching Retrieve!)
@@ -1477,8 +1480,7 @@ impl SendMeApp {
                         });
                     });
 
-                // 4-Stage Quiet Telemetry Strip (compact 22px height)
-                // 4-Stage Synced Aerospace Mission Sequencer
+                // 4-Stage Synced Aerospace Mission Sequencer (exact width = right_w)
                 render_stage_strip_synced(
                     ui,
                     pal,
@@ -1486,6 +1488,7 @@ impl SendMeApp {
                     ["STAGED", "ORBIT", "DEPLOY", "RTN"],
                     progress,
                     active_bool || pulse_secs.is_some(),
+                    right_w,
                 );
 
                 // Primary Launch CTA — LAUNCH ONLY (never re-picks files); clearly inactive slate until payload staged!
@@ -1662,7 +1665,7 @@ impl SendMeApp {
             .map(|(p, _, _, _)| *p)
             .or_else(|| ret_pulse.map(|t| (t / 5.8).clamp(0.0, 1.0)))
             .unwrap_or(0.0);
-        let avail_h = ui.available_height().max(390.0);
+        let avail_h = (ui.available_height() - 4.0).max(390.0);
 
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -1684,29 +1687,34 @@ impl SendMeApp {
                 ret_pulse.unwrap_or(rx_prog * 3.2),
             );
 
-            // RIGHT COLUMN: Exact Orbital Inbox Reference Box (Header + 3-Cell Telemetry + Rows + Dest + CTA)
+            // RIGHT COLUMN: Pixel-locked 3-tier stack matching Transit 1:1
+            // [ORBITAL INBOX card] -> gap(7) -> [4-stage strip(24)] -> gap(7) -> [CTA(36)]
             let right_w = ui.available_width();
             ui.vertical(|ui| {
                 ui.set_width(right_w);
-                ui.spacing_mut().item_spacing.y = 6.0;
+                let gap = 7.0_f32;
+                let cta_h = 36.0_f32;
+                let strip_h = 24.0_f32;
+                ui.spacing_mut().item_spacing.y = gap;
 
-                let strip_h = 22.0;
-                let outer_card_h = (avail_h - strip_h - 6.0).max(300.0);
-                let inner_pad = 10.0;
-                let content_h = (outer_card_h - inner_pad * 2.0 - 2.0).max(260.0);
-                // Fixed heights inside card: header(30) + telemetry(38) + divider(10) + dest(36) + cta(36) + gaps(26) = 176
-                let ret_list_h = (content_h - 178.0).max(88.0);
+                let outer_card_h = (avail_h - gap - strip_h - gap - cta_h).max(250.0);
+                let inner_pad = 9.0_f32;
+                let inner_w = (right_w - inner_pad * 2.0 - 2.0).max(160.0);
+                let inner_h = (outer_card_h - inner_pad * 2.0 - 2.0).max(200.0);
+                // Fixed heights inside card: header(32) + telemetry(38) + divider(10) + dest(36) + gaps(28) = 144
+                let ret_list_h = (inner_h - 146.0).max(80.0);
 
                 egui::Frame::new()
                     .fill(pal.card)
-                    .corner_radius(CornerRadius::same(14))
+                    .corner_radius(CornerRadius::same(12))
                     .stroke(Stroke::new(
                         1.0_f32,
                         Color32::from_rgba_unmultiplied(56, 189, 248, 72),
                     ))
                     .inner_margin(egui::Margin::same(inner_pad as i8))
                     .show(ui, |ui| {
-                        ui.set_width((right_w - inner_pad * 2.0 - 2.0).max(160.0));
+                        ui.set_min_size(Vec2::new(inner_w, inner_h));
+                        ui.set_max_size(Vec2::new(inner_w, inner_h));
                         ui.spacing_mut().item_spacing.y = 6.0;
 
                         // Header Row: ORBITAL INBOX + prominent bordered Clear chip + slim 20px READY pill
@@ -2273,120 +2281,9 @@ impl SendMeApp {
                                     );
                                 });
                             });
-
-                        // Primary CTA: vibrant orange ONLY when pending payloads await retrieval; calm cyan when saved; calm slate when idle!
-                        let pending_count = recv.iter().filter(|r| r.pending_approval).count();
-                        let (cta_lbl, cta_icon, cta_mode) = if pending_count == 1 {
-                            ("RETRIEVE 1 PAYLOAD".to_string(), OrbitalIcon::Download, 2u8)
-                        } else if pending_count > 1 {
-                            (format!("RETRIEVE {pending_count} PAYLOADS"), OrbitalIcon::Download, 2u8)
-                        } else if !recv.is_empty() {
-                            ("OPEN DROP BAY".to_string(), OrbitalIcon::Folder, 1u8)
-                        } else {
-                            ("SYNC DROP".to_string(), OrbitalIcon::Download, 0u8)
-                        };
-                        let (cta_r, cta_resp) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 36.0),
-                            Sense::click(),
-                        );
-                        let (cta_fill, cta_stroke, cta_fg) = match cta_mode {
-                            2 => (
-                                if cta_resp.hovered() {
-                                    Color32::from_rgb(255, 108, 48)
-                                } else {
-                                    pal.orange
-                                },
-                                Stroke::NONE,
-                                Color32::WHITE,
-                            ),
-                            1 => (
-                                if cta_resp.hovered() {
-                                    Color32::from_rgba_unmultiplied(56, 189, 248, 36)
-                                } else {
-                                    pal.tile
-                                },
-                                Stroke::new(1.0_f32, pal.cyan),
-                                pal.cyan,
-                            ),
-                            _ => (
-                                if cta_resp.hovered() {
-                                    Color32::from_rgb(20, 28, 42)
-                                } else {
-                                    pal.well
-                                },
-                                Stroke::new(
-                                    1.0_f32,
-                                    if cta_resp.hovered() {
-                                        Color32::from_rgba_unmultiplied(56, 189, 248, 95)
-                                    } else {
-                                        pal.border
-                                    },
-                                ),
-                                if cta_resp.hovered() { pal.text } else { pal.muted },
-                            ),
-                        };
-                        ui.painter()
-                            .rect_filled(cta_r, CornerRadius::same(10), cta_fill);
-                        if cta_stroke != Stroke::NONE {
-                            ui.painter().rect_stroke(
-                                cta_r,
-                                CornerRadius::same(10),
-                                cta_stroke,
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                        if cta_resp.hovered() {
-                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                        }
-                        let g_cta = ui.painter().layout_no_wrap(
-                            cta_lbl.clone(),
-                            FontId::monospace(10.0),
-                            cta_fg,
-                        );
-                        let total_w = 14.0 + 7.0 + g_cta.size().x;
-                        let start_x = cta_r.center().x - total_w * 0.5;
-                        paint_orbital_icon(
-                            ui.painter(),
-                            Pos2::new(start_x + 7.0, cta_r.center().y),
-                            14.0,
-                            cta_icon,
-                            cta_fg,
-                        );
-                        ui.painter().text(
-                            Pos2::new(start_x + 21.0, cta_r.center().y),
-                            Align2::LEFT_CENTER,
-                            cta_lbl,
-                            FontId::monospace(10.0),
-                            cta_fg,
-                        );
-                        if cta_resp.clicked() {
-                            if pending_count > 0 {
-                                let (accepted, err) = self.state.approve_all_pending();
-                                if !accepted.is_empty() {
-                                    self.retrieve_pulse_at = Some(Instant::now());
-                                    self.set_banner(
-                                        if accepted.len() == 1 {
-                                            format!("Retrieved {}", accepted[0])
-                                        } else {
-                                            format!("Retrieved {} payloads", accepted.len())
-                                        },
-                                        false,
-                                    );
-                                } else if let Some(e) = err {
-                                    self.set_banner(e, true);
-                                }
-                            } else if !recv.is_empty() {
-                                open_folder_in_explorer(&cfg.downloads_dir);
-                            } else {
-                                if let Some(ref tx) = self.adb_wake_tx {
-                                    let _ = tx.send(());
-                                }
-                                self.set_banner("Drop Bay synced & armed", false);
-                            }
-                        }
                     });
 
-                // 4-Stage Synced EDL Descent Sequencer matching Transit height & rhythm
+                // 4-Stage Synced EDL Descent Sequencer (exact width = right_w, matches Transit 1:1)
                 render_stage_strip_synced(
                     ui,
                     pal,
@@ -2394,7 +2291,119 @@ impl SendMeApp {
                     ["ARMED", "ENTRY", "CHUTE", "BAY"],
                     rx_prog,
                     up_active.is_some() || ret_pulse.is_some(),
+                    right_w,
                 );
+
+                // Primary CTA outside card (exact width = right_w, flush with left bay bottom!)
+                let pending_count = recv.iter().filter(|r| r.pending_approval).count();
+                let (cta_lbl, cta_icon, cta_mode) = if pending_count == 1 {
+                    ("RETRIEVE 1 PAYLOAD".to_string(), OrbitalIcon::Download, 2u8)
+                } else if pending_count > 1 {
+                    (format!("RETRIEVE {pending_count} PAYLOADS"), OrbitalIcon::Download, 2u8)
+                } else if !recv.is_empty() {
+                    ("OPEN DROP BAY".to_string(), OrbitalIcon::Folder, 1u8)
+                } else {
+                    ("SYNC DROP".to_string(), OrbitalIcon::Download, 0u8)
+                };
+                let (cta_r, cta_resp) = ui.allocate_exact_size(
+                    Vec2::new(right_w, cta_h),
+                    Sense::click(),
+                );
+                let (cta_fill, cta_stroke, cta_fg) = match cta_mode {
+                    2 => (
+                        if cta_resp.hovered() {
+                            Color32::from_rgb(255, 108, 48)
+                        } else {
+                            pal.orange
+                        },
+                        Stroke::NONE,
+                        Color32::WHITE,
+                    ),
+                    1 => (
+                        if cta_resp.hovered() {
+                            Color32::from_rgba_unmultiplied(56, 189, 248, 36)
+                        } else {
+                            pal.tile
+                        },
+                        Stroke::new(1.0_f32, pal.cyan),
+                        pal.cyan,
+                    ),
+                    _ => (
+                        if cta_resp.hovered() {
+                            Color32::from_rgb(20, 28, 42)
+                        } else {
+                            pal.well
+                        },
+                        Stroke::new(
+                            1.0_f32,
+                            if cta_resp.hovered() {
+                                Color32::from_rgba_unmultiplied(56, 189, 248, 95)
+                            } else {
+                                pal.border
+                            },
+                        ),
+                        if cta_resp.hovered() { pal.text } else { pal.muted },
+                    ),
+                };
+                ui.painter()
+                    .rect_filled(cta_r, CornerRadius::same(10), cta_fill);
+                if cta_stroke != Stroke::NONE {
+                    ui.painter().rect_stroke(
+                        cta_r,
+                        CornerRadius::same(10),
+                        cta_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                if cta_resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let g_cta = ui.painter().layout_no_wrap(
+                    cta_lbl.clone(),
+                    FontId::monospace(10.0),
+                    cta_fg,
+                );
+                let total_w = 14.0 + 7.0 + g_cta.size().x;
+                let start_x = cta_r.center().x - total_w * 0.5;
+                paint_orbital_icon(
+                    ui.painter(),
+                    Pos2::new(start_x + 7.0, cta_r.center().y),
+                    14.0,
+                    cta_icon,
+                    cta_fg,
+                );
+                ui.painter().text(
+                    Pos2::new(start_x + 21.0, cta_r.center().y),
+                    Align2::LEFT_CENTER,
+                    cta_lbl,
+                    FontId::monospace(10.0),
+                    cta_fg,
+                );
+                if cta_resp.clicked() {
+                    if pending_count > 0 {
+                        let (accepted, err) = self.state.approve_all_pending();
+                        if !accepted.is_empty() {
+                            self.retrieve_pulse_at = Some(Instant::now());
+                            self.set_banner(
+                                if accepted.len() == 1 {
+                                    format!("Retrieved {}", accepted[0])
+                                } else {
+                                    format!("Retrieved {} payloads", accepted.len())
+                                },
+                                false,
+                            );
+                        } else if let Some(e) = err {
+                            self.set_banner(e, true);
+                        }
+                    } else if !recv.is_empty() {
+                        open_folder_in_explorer(&cfg.downloads_dir);
+                    } else {
+                        if let Some(ref tx) = self.adb_wake_tx {
+                            let _ = tx.send(());
+                        }
+                        self.set_banner("Drop Bay synced & armed", false);
+                    }
+                }
             });
         });
     }
@@ -3649,10 +3658,10 @@ fn paint_rocket_launch_bay(
     staged_count: usize,
     staged_colors: &[Color32],
 ) {
-    painter.rect_filled(rect, CornerRadius::same(14), pal.bay);
+    painter.rect_filled(rect, CornerRadius::same(12), pal.bay);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(14),
+        CornerRadius::same(12),
         Stroke::new(1.0_f32, pal.border),
         egui::StrokeKind::Inside,
     );
@@ -4279,10 +4288,10 @@ fn paint_parachute_descent_bay(
     progress: f32,
     sway_phase: f32,
 ) {
-    painter.rect_filled(rect, CornerRadius::same(14), pal.bay);
+    painter.rect_filled(rect, CornerRadius::same(12), pal.bay);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(14),
+        CornerRadius::same(12),
         Stroke::new(1.0_f32, pal.border),
         egui::StrokeKind::Inside,
     );
@@ -5322,7 +5331,7 @@ fn paint_chamfered_node_badge(
 
 #[allow(dead_code)]
 fn render_stage_strip(ui: &mut egui::Ui, pal: Palette, stage: OrbitalStage) {
-    render_stage_strip_synced(ui, pal, stage, ["STAGED", "ORBIT", "DEPLOY", "RTN"], 0.0, false);
+    render_stage_strip_synced(ui, pal, stage, ["STAGED", "ORBIT", "DEPLOY", "RTN"], 0.0, false, ui.available_width());
 }
 
 fn render_stage_strip_synced(
@@ -5332,6 +5341,7 @@ fn render_stage_strip_synced(
     labels: [&str; 4],
     progress: f32,
     active_run: bool,
+    strip_w: f32,
 ) {
     let stages = [
         OrbitalStage::Staged,
@@ -5354,9 +5364,12 @@ fn render_stage_strip_synced(
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let bus_w = 5.0;
-        let pill_w = ((ui.available_width() - bus_w * 3.0) / 4.0).max(24.0);
+        let bus_w = 5.0_f32;
+        let total_pills_w = (strip_w - bus_w * 3.0).max(96.0);
+        let base_pill_w = (total_pills_w / 4.0).floor();
+        let last_pill_w = total_pills_w - base_pill_w * 3.0;
         for (i, (st, lbl)) in stages.into_iter().zip(labels.into_iter()).enumerate() {
+            let pill_w = if i == 3 { last_pill_w } else { base_pill_w };
             if i > 0 {
                 let (bus_r, _) = ui.allocate_exact_size(Vec2::new(bus_w, 24.0), Sense::hover());
                 let bus_col = if i <= active_idx {
@@ -5409,10 +5422,10 @@ fn render_stage_strip_synced(
                 pal.subtle
             };
             let (rect, _) = ui.allocate_exact_size(Vec2::new(pill_w, 24.0), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(3), bg);
+            ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
             ui.painter().rect_stroke(
                 rect,
-                CornerRadius::same(3),
+                CornerRadius::same(6),
                 Stroke::new(if is_active { 1.1_f32 } else { 0.85_f32 }, border),
                 egui::StrokeKind::Inside,
             );

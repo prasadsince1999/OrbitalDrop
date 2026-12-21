@@ -54,7 +54,7 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 
 ### Windows Host (`desktop/` — `408×716` fixed-aspect resizable tray shell)
 
-| Retrieve (`Abort All` + `DOCK` / `ABORT`, `v25`) | Transit (staged crate + `LAUNCH`, `v24`) | Control (PIN redacted + `⏻` Quit, `v21`) |
+| Retrieve (`Abort All` + `DOCK` / `ABORT`, `v25.1`) | Transit (staged crate + `LAUNCH`, `v25.1`) | Control (PIN redacted + `⏻` Quit, `v21`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/windows-retrieve.png" alt="OrbitalDrop Windows Retrieve tab" width="260" /> | <img src="docs/assets/windows-transit.png" alt="OrbitalDrop Windows Transit tab" width="260" /> | <img src="docs/assets/windows-control.png" alt="OrbitalDrop Windows Control tab" width="260" /> |
 
@@ -160,13 +160,13 @@ flutter build apk --release
 
 ---
 
-## Verification Receipts (`v25`)
+## Verification Receipts (`v25.1`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
 | Windows Rust tests | `cd desktop && cargo test` | **34 / 34 passed** (incl. BLE 16-byte round-trip + CRC-16 rejecting all 128 single-bit flips) |
-| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,156,096` bytes** (`BLE ON` verified live on Intel adapter) |
-| HQ animated README demos | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`53` frames, **`457 KB`**) & **`demo-retrieve.webp`** (`49` frames, **`673 KB`**) |
+| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,158,144` bytes** (`BLE ON` verified live on Intel adapter; pixel-locked 3-tier alignment) |
+| HQ animated README demos | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`54` frames, **`444 KB`**) & **`demo-retrieve.webp`** (`48` frames, **`576 KB`**) |
 | Android static checks | `cd android && dart format lib test && flutter analyze` | **0 issues** |
 | Android unit/widget tests | `cd android && flutter test` | **9 / 9 passed** (updated for `Abort All` + `DOCK`) |
 | Android release APK | `cd android && flutter build apk --release` | **`65.6 MB`**, updated with `BleBeaconScanner.kt` (`MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
