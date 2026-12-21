@@ -912,7 +912,7 @@ impl AppState {
         if let Some(p) = remove_path {
             let _ = std::fs::remove_file(p);
         }
-        self.log("Declined incoming payload");
+        self.log("Aborted incoming payload");
         self.notify_change();
     }
 
@@ -1062,6 +1062,7 @@ mod tests {
             auto_switch_retrieve: true,
             auto_copy_notes: false,
             launch_on_login: false,
+            ble_beacon_enabled: false,
         };
         AppState::new_isolated(cfg, st, hist)
     }

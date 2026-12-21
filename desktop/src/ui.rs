@@ -1,3 +1,6 @@
+use crate::ble_beacon::{
+    BleBeaconHandle, BleBeaconStatus, FLAG_HOST_LISTENING, FLAG_HOTSPOT_ACTIVE,
+};
 use crate::firewall::{check_firewall_rule, request_allow_firewall, FirewallStatus};
 use crate::galaxy_qr::{
     palette_accents_for_seed, random_galaxy_seed, render_galaxy_backdrop, render_galaxy_qr,
@@ -204,6 +207,8 @@ pub struct SendMeApp {
     adb_wake_tx: Option<Sender<()>>,
     hotspot: Arc<Mutex<HotspotInfo>>,
     hotspot_busy: Arc<AtomicBool>,
+    ble_beacon: BleBeaconHandle,
+    ble_nonce: u32,
     _instance_guard: Option<Arc<SingleInstanceGuard>>,
     hwnd: Option<isize>,
     _tray: Option<TrayIcon>,
@@ -360,6 +365,8 @@ impl SendMeApp {
             adb_wake_tx: Some(adb_wake_tx),
             hotspot,
             hotspot_busy,
+            ble_beacon: BleBeaconHandle::spawn(),
+            ble_nonce: rand::random(),
             _instance_guard: instance_guard,
             hwnd,
             _tray: tray,
@@ -552,6 +559,25 @@ impl eframe::App for SendMeApp {
         let server_err = self.state.server_error_message();
         let is_dragging = ctx.input(|i| !i.raw.hovered_files.is_empty());
 
+        // Keep BLE discovery beacon synchronized with active IPv4 & hotspot state (zero secrets advertised).
+        if cfg_snapshot.ble_beacon_enabled && server_ok {
+            let (lan_ip_str, _) = self.state.active_lan_ip();
+            if let Ok(ip) = lan_ip_str.parse::<std::net::Ipv4Addr>() {
+                if !ip.is_loopback() && !ip.is_unspecified() {
+                    let hs_on = self.hotspot.lock().map(|g| g.active).unwrap_or(false);
+                    let flags = FLAG_HOST_LISTENING | if hs_on { FLAG_HOTSPOT_ACTIVE } else { 0 };
+                    self.ble_beacon
+                        .sync(true, ip, cfg_snapshot.port, self.ble_nonce, flags);
+                } else {
+                    self.ble_beacon.stop();
+                }
+            } else {
+                self.ble_beacon.stop();
+            }
+        } else {
+            self.ble_beacon.stop();
+        }
+
         // Auto-switch Transit/Control -> Retrieve on incoming transfer start or completion + auto-copy incoming notes
         let rx_active_now = self.active_transfer_metrics("upload").is_some();
         let rx_started = rx_active_now && !self.was_rx_active;
@@ -586,7 +612,7 @@ impl eframe::App for SendMeApp {
                 .and_then(|list| list.first().map(|r| r.pending_approval))
                 .unwrap_or(false);
             // Only play splashdown immediately when auto-accepted; pending payloads hover at DROP RDY
-            // until the user clicks ACCEPT so the capsule never lands and snaps back up!
+            // until the user clicks DOCK / RETRIEVE so the capsule never lands and snaps back up!
             if !newest_pending {
                 self.retrieve_pulse_at = Some(t);
             }
@@ -594,7 +620,7 @@ impl eframe::App for SendMeApp {
                 self.active_tab = PopoverTab::Retrieve;
                 self.set_banner(
                     if newest_pending {
-                        "Payload awaiting OK in Drop Bay"
+                        "Payload awaiting DOCK / ABORT"
                     } else {
                         "Payload captured in Drop Bay"
                     },
@@ -1723,19 +1749,19 @@ impl SendMeApp {
                                         if ctrl_chip_btn_accent(
                                             ui,
                                             pal,
-                                            "Drop All",
+                                            "Abort All",
                                             pal.error,
                                             pal.error,
                                         )
-                                        .on_hover_text("Discard all pending payloads")
+                                        .on_hover_text("Abort all pending payloads")
                                         .clicked()
                                         {
                                             let n = self.state.reject_all_pending();
                                             self.set_banner(
                                                 if n == 1 {
-                                                    "Dropped 1 pending payload".to_string()
+                                                    "Aborted 1 pending payload".to_string()
                                                 } else {
-                                                    format!("Dropped {n} pending payloads")
+                                                    format!("Aborted {n} pending payloads")
                                                 },
                                                 false,
                                             );
@@ -1979,7 +2005,7 @@ impl SendMeApp {
                                                         accent,
                                                     );
                                                     let action_w = if r.pending_approval {
-                                                        76.0_f32
+                                                        88.0_f32
                                                     } else {
                                                         74.0_f32
                                                     };
@@ -2046,30 +2072,30 @@ impl SendMeApp {
                                                                 if ctrl_chip_btn_accent(
                                                                     ui,
                                                                     pal,
-                                                                    "DROP",
+                                                                    "ABORT",
                                                                     pal.error,
                                                                     pal.error,
                                                                 )
-                                                                .on_hover_text("Discard payload")
+                                                                .on_hover_text("Abort payload")
                                                                 .clicked()
                                                                 {
                                                                     self.state.reject_pending_file(&r.id);
-                                                                    self.set_banner("Declined payload", false);
+                                                                    self.set_banner("Aborted payload", false);
                                                                 }
                                                                 if ctrl_chip_btn_accent(
                                                                     ui,
                                                                     pal,
-                                                                    "OK",
+                                                                    "DOCK",
                                                                     pal.green,
                                                                     pal.green,
                                                                 )
-                                                                .on_hover_text("Accept into Drop Bay")
+                                                                .on_hover_text("Dock into Drop Bay")
                                                                 .clicked()
                                                                 {
                                                                     match self.state.approve_pending_file(&r.id) {
                                                                         Ok(nm) => {
                                                                             self.retrieve_pulse_at = Some(Instant::now());
-                                                                            self.set_banner(format!("Saved {nm}"), false);
+                                                                            self.set_banner(format!("Docked {nm}"), false);
                                                                         }
                                                                         Err(e) => self.set_banner(e, true),
                                                                     }
@@ -2590,7 +2616,7 @@ impl SendMeApp {
                         pal,
                         OrbitalIcon::AutoAccept,
                         "Auto-Accept",
-                        if cfg.auto_accept { "Save instant" } else { "Hold OK/DROP" },
+                        if cfg.auto_accept { "Save instant" } else { "Hold DOCK/ABORT" },
                         cfg.auto_accept,
                     ) {
                         if let Ok(mut wcfg) = self.state.config.write() {
@@ -2672,14 +2698,74 @@ impl SendMeApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
-                orbital_card_eyebrow(
-                    ui,
-                    pal,
-                    OrbitalIcon::Shield,
-                    "TRANSPORT & SECURITY",
-                    pal.cyan,
-                    None,
-                );
+                let ble_st = self.ble_beacon.status();
+                let (ble_lbl, ble_col, ble_tip) = if !cfg.ble_beacon_enabled {
+                    (
+                        "BLE OFF".to_string(),
+                        pal.muted,
+                        "Enable BLE discovery beacon (no PIN/tokens broadcast)".to_string(),
+                    )
+                } else {
+                    match &ble_st {
+                        BleBeaconStatus::Advertising { ip, port, nonce } => (
+                            "BLE ON".to_string(),
+                            pal.green,
+                            format!("Advertising {ip}:{port} (nonce {nonce:08x}) — click to pause"),
+                        ),
+                        BleBeaconStatus::Starting => (
+                            "BLE...".to_string(),
+                            pal.cyan,
+                            "Starting BLE discovery beacon...".to_string(),
+                        ),
+                        BleBeaconStatus::Unsupported(msg) | BleBeaconStatus::Error(msg) => (
+                            "BLE N/A".to_string(),
+                            pal.amber,
+                            msg.clone(),
+                        ),
+                        BleBeaconStatus::Off => (
+                            "BLE ON".to_string(),
+                            pal.muted,
+                            "Waiting for active LAN IPv4 interface".to_string(),
+                        ),
+                    }
+                };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    let (ic_r, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                    paint_orbital_icon(
+                        ui.painter(),
+                        ic_r.center(),
+                        12.0,
+                        OrbitalIcon::Shield,
+                        pal.cyan,
+                    );
+                    ui.label(
+                        egui::RichText::new("TRANSPORT & SECURITY")
+                            .monospace()
+                            .size(8.2)
+                            .strong()
+                            .color(pal.cyan),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ctrl_chip_btn_accent(ui, pal, &ble_lbl, ble_col, ble_col)
+                            .on_hover_text(ble_tip)
+                            .clicked()
+                        {
+                            let target = !cfg.ble_beacon_enabled;
+                            if let Ok(mut wcfg) = self.state.config.write() {
+                                wcfg.ble_beacon_enabled = target;
+                                let _ = wcfg.save();
+                            }
+                            if !target {
+                                self.ble_beacon.stop();
+                                self.set_banner("BLE discovery beacon paused", false);
+                            } else {
+                                self.ble_nonce = rand::random();
+                                self.set_banner("BLE discovery beacon enabled", false);
+                            }
+                        }
+                    });
+                });
 
                 ui.columns(3, |cols| {
                     // Column 1: Windows Firewall
@@ -4401,7 +4487,7 @@ fn paint_parachute_descent_bay(
 
     // Real-time space-mission physical descent:
     //  - SkyStandby (!active && !has_pending && !has_saved): parked HIGH in sky with folded canopy!
-    //  - PendingHold (!active && has_pending): upper-mid hold awaiting OK / DROP!
+    //  - PendingHold (!active && has_pending): upper-mid hold awaiting DOCK / ABORT!
     //  - Entry (0.00..0.34): drops from sky with plasma bow shockwave, canopy still stowed
     //  - Deploy (0.34..0.48): plasma fades out, main multi-gore canopy inflates smoothly
     //  - Main Chute (0.48..0.90): gentle damped sway down to landing pad

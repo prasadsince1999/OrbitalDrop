@@ -28,6 +28,8 @@ pub struct AppConfig {
     pub auto_copy_notes: bool,
     #[serde(default)]
     pub launch_on_login: bool,
+    #[serde(default = "default_true")]
+    pub ble_beacon_enabled: bool,
 }
 
 fn default_true() -> bool {
@@ -118,6 +120,7 @@ impl AppConfig {
             auto_switch_retrieve: true,
             auto_copy_notes: false,
             launch_on_login: false,
+            ble_beacon_enabled: true,
         };
         cfg.save_to(cfg_path)?;
         Ok(cfg)

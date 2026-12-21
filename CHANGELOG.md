@@ -2,6 +2,34 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v25 — Native BLE Discovery Beacon → Wi-Fi Handoff, `DOCK` / `ABORT` & HQ Animated WebP Demos (2026-12-22)
+
+### Added
+- **Windows native BLE discovery beacon (`desktop/src/ble_beacon.rs`, `desktop/Cargo.toml`, `desktop/src/config.rs`, `desktop/src/ui.rs`)**:
+  - Uses cached `windows = "0.58"` WinRT `BluetoothLEAdvertisementPublisher` (zero extra crates, zero background PowerShell processes, `+47 KB` release binary delta).
+  - Compact **16-byte Manufacturer Specific Data** (`0xFFFF`, magic `OD\x01`, flags, host IPv4, TCP port, 4-byte ephemeral nonce, **CRC-16/CCITT**). **Zero PINs, QR tokens, or bearer secrets** are ever broadcast.
+  - Inline clickable **`BLE ON` / `BLE OFF` / `BLE N/A`** chip in `TRANSPORT & SECURITY` header (`ble_beacon_enabled`, default `true`, zero extra vertical height). Verified **`BLE ON`** live on Intel Wireless Bluetooth (`PERIPH=True OFFLOAD=True EXT=True`).
+- **Android BLE burst scanner → Wi-Fi TCP handoff (`BleBeaconScanner.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `platform_bridge.dart`, `sendme_models.dart`, `sendme_repository.dart`, `sendme_view_model.dart`)**:
+  - Added `BLUETOOTH_SCAN` (`usesPermissionFlags="neverForLocation"`), legacy SDK ≤ 30 fallbacks, and `hardware.bluetooth_le` (`required="false"`).
+  - Runs a bounded `2.6s` filtered BLE burst in parallel with the `/24` TCP sweep, verifies every beacon `(ip, port)` via direct Wi-Fi TCP `GET /api/health`, and ranks verified hosts first with `(BLE)` label. Silently falls back if BT is off or denied.
+
+### Changed
+- **Eliminated `DROP` label collision (`desktop/src/ui.rs`, `desktop/src/state.rs`, `sendme_home_screen.dart`, `sendme_view_model.dart`, `widget_test.dart`)**:
+  - Renamed `OK` / `DROP` → **`DOCK`** / **`ABORT`** (`action_w = 88.0`), `Drop All` → **`Abort All`**, `Hold OK/DROP` → **`Hold DOCK/ABORT`**, and Android offered row `SAVE` → **`DOCK`**.
+- **Upgraded README animations from 320px GIF → sharp `520×912` 24-bit animated WebP (`ffmpeg` `libwebp_anim`, `q=92`)**:
+  - `docs/assets/demo-launch.webp` (`53` frames, **`457 KB`** vs `1.28 MB` GIF) and `docs/assets/demo-retrieve.webp` (`49` frames, **`673 KB`** vs `1.41 MB` GIF, showcasing `Abort All` + `DOCK`/`ABORT` through `LOCKED`).
+
+---
+
+## v24.1 — Unambiguous `DOCK` / `ABORT` & `Abort All` Controls (2026-12-22)
+
+### Changed
+- Eliminated the `DROP` wording collision on `Retrieve` (where `ORBITALDROP`, `DROP • READY`, and `DROP BAY DESTINATION` meant *deliver/receive* while red `DROP` / `Drop All` meant *reject/discard*):
+  - **Windows (`desktop/src/ui.rs`, `desktop/src/state.rs`)**: Renamed `OK` / `DROP` → **`DOCK`** / **`ABORT`** (`action_w = 88.0`), `Drop All` → **`Abort All`**, and updated matching hover tooltips, banners (`Docked` / `Aborted`), and log messages.
+  - **Android (`sendme_home_screen.dart`, `sendme_view_model.dart`, `widget_test.dart`)**: Renamed `Drop All` → **`Abort All`**, `SAVE` → **`DOCK`** on offered rows (matching Windows 1:1 alongside the compact `×` dismiss icon), and updated toast copy (`Aborted pending payload`).
+
+---
+
 ## v24 — Clean Monorepo (`desktop/` & `android/`), Live Demo GIFs, Row Clipping Fix & MIT License (2026-12-22)
 
 ### Changed

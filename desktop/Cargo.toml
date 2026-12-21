@@ -28,6 +28,15 @@ uuid = { version = "1", features = ["v4"] }
 [dev-dependencies]
 rqrr = "0.9"
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_Advertisement",
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

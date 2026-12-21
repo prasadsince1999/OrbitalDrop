@@ -8,7 +8,7 @@
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F59E0B?style=flat-square" alt="PRs Welcome" /></a>
     <img src="https://img.shields.io/badge/desktop-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust desktop host" />
     <img src="https://img.shields.io/badge/android-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter Android client" />
-    <img src="https://img.shields.io/badge/tests-31%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
+    <img src="https://img.shields.io/badge/tests-34%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>
@@ -28,8 +28,8 @@
 
 | `ORBITAL-9` Launch & Fairing Jettison (`Transit`) | `ORBITAL-RX` EDL Separation & Splashdown (`Retrieve`) |
 | :---: | :---: |
-| <img src="docs/assets/demo-launch.gif" alt="OrbitalDrop live rocket launch animation" width="290" /> | <img src="docs/assets/demo-retrieve.gif" alt="OrbitalDrop live capsule retrieve animation" width="290" /> |
-| Stage notes or files inside the open fairing → `LAUNCH 1 PAYLOAD` → ignition, fairing separation, payload deploy, retro-burn return. | Incoming payload awaits `OK` / `DROP` (or `Drop All`) → `RETRIEVE 1 PAYLOAD` → umbilical jettison, plasma entry, main chute descent, ocean splashdown (`LOCKED`). |
+| <img src="docs/assets/demo-launch.webp" alt="OrbitalDrop live rocket launch animation" width="290" /> | <img src="docs/assets/demo-retrieve.webp" alt="OrbitalDrop live capsule retrieve animation" width="290" /> |
+| Stage notes or files inside the open fairing → `LAUNCH 1 PAYLOAD` → ignition, fairing separation, payload deploy, retro-burn return. | Incoming payloads await `DOCK` / `ABORT` (or `Abort All`) → `RETRIEVE` → umbilical jettison, plasma entry, main chute descent, ocean splashdown (`LOCKED`). |
 
 ---
 
@@ -46,7 +46,7 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 | Mobile browser / background kills | Listener stops responding | **Always-listening desktop host** (`0.0.0.0:54321`) + embedded browser PWA |
 | Relaunching closed desktop window | Duplicate process / unbound port | **Named mutex + wake event** restores tray host cleanly |
 | Interrupted or duplicate uploads | Corrupt files or overwrites | **RAII `.orbitaldrop_*.part` atomic writes** + filename deduplication |
-| Unwanted incoming files | Silently saved or confusing modal | **Quarantine inbox** (`auto_accept = false` default) with `OK` / `DROP` / `Drop All` |
+| Unwanted incoming files | Silently saved or confusing modal | **Quarantine inbox** (`auto_accept = false` default) with `DOCK` / `ABORT` / `Abort All` |
 
 ---
 
@@ -54,7 +54,7 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 
 ### Windows Host (`desktop/` — `408×716` fixed-aspect resizable tray shell)
 
-| Retrieve (`OPEN` + folder reveal, `v24`) | Transit (staged crate + `LAUNCH`, `v24`) | Control (PIN redacted + `⏻` Quit, `v21`) |
+| Retrieve (`Abort All` + `DOCK` / `ABORT`, `v25`) | Transit (staged crate + `LAUNCH`, `v24`) | Control (PIN redacted + `⏻` Quit, `v21`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/windows-retrieve.png" alt="OrbitalDrop Windows Retrieve tab" width="260" /> | <img src="docs/assets/windows-transit.png" alt="OrbitalDrop Windows Transit tab" width="260" /> | <img src="docs/assets/windows-control.png" alt="OrbitalDrop Windows Control tab" width="260" /> |
 
@@ -77,6 +77,7 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 ## Key Features
 
 - **Zero-multicast connectivity stack**
+  - **BLE discovery beacon → Wi-Fi TCP handoff** (`desktop/src/ble_beacon.rs` ↔ `BleBeaconScanner.kt`): 16-byte Manufacturer Specific Data (`OD\x01`, IPv4, port, ephemeral nonce, **CRC-16/CCITT**, **zero PIN/tokens broadcast**). Runs via native WinRT `BluetoothLEAdvertisementPublisher` on Windows and a bounded `2.6s` burst scan on Android, verifying every hit over direct Wi-Fi TCP `GET /api/health` before surfacing it as `(BLE)`.
   - Direct **Wi-Fi LAN** (`GET /api/health` TCP sweep across active `/24` subnet).
   - Built-in **Windows Mobile Hotspot** control tile and **Firewall `Block`-rule** diagnostics.
   - Embedded **browser PWA fallback** (`desktop/assets/index.html`) served directly by the desktop host for zero-install devices.
@@ -159,16 +160,16 @@ flutter build apk --release
 
 ---
 
-## Verification Receipts (`v24`)
+## Verification Receipts (`v25`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
-| Windows Rust tests | `cd desktop && cargo test` | **31 / 31 passed** |
-| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,108,480` bytes** |
-| Windows live animations | `PrintWindow` capture (`570×999`) | **`demo-launch.gif`** (`36` frames, `1.28 MB`) & **`demo-retrieve.gif`** (`36` frames, `1.41 MB`), zero row overlap verified on pending (`PENDING`) & saved (`OPEN`) rows |
-| Android static checks (`v23`) | `cd android && dart format lib test && flutter analyze` | **0 issues** (folder renamed `android_app/` → `android/`, code unchanged) |
-| Android unit/widget tests (`v23`) | `cd android && flutter test` | **9 / 9 passed** |
-| Android release APK (`v23`) | `cd android && flutter build apk --release` | **`65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`) |
+| Windows Rust tests | `cd desktop && cargo test` | **34 / 34 passed** (incl. BLE 16-byte round-trip + CRC-16 rejecting all 128 single-bit flips) |
+| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,156,096` bytes** (`BLE ON` verified live on Intel adapter) |
+| HQ animated README demos | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`53` frames, **`457 KB`**) & **`demo-retrieve.webp`** (`49` frames, **`673 KB`**) |
+| Android static checks | `cd android && dart format lib test && flutter analyze` | **0 issues** |
+| Android unit/widget tests | `cd android && flutter test` | **9 / 9 passed** (updated for `Abort All` + `DOCK`) |
+| Android release APK | `cd android && flutter build apk --release` | **`65.6 MB`**, updated with `BleBeaconScanner.kt` (`MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
 
 ---
 
@@ -176,7 +177,7 @@ flutter build apk --release
 
 Contributions are warmly welcome — **OrbitalDrop** is open to engineers, designers, and testers who want to make local-first, zero-cloud file transfer rock solid across every network and platform. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, PR guidelines, and open missions:
 
-- **BLE discovery beacon → Wi-Fi handoff**: Tiny Bluetooth Low Energy advertisements exchange host IP/port/token when Wi-Fi multicast or subnet scanning is blocked, then immediately hand off to direct Wi-Fi TCP / Wi-Fi Direct for full-speed transfer (bulk Bluetooth itself is far too slow at ~0.2–2 MB/s).
+- **BLE + Wi-Fi Direct auto-connect**: Extend the new BLE discovery beacon (`v25`) with automatic Wi-Fi Direct group negotiation when devices are not yet on the same AP.
 - **Opt-in encrypted internet relay / signaling**: Cross-network pairing via STUN/WebRTC or Noise/X25519 end-to-end encrypted relay — strictly opt-in so LAN-only transfers remain completely offline.
 - **More platforms**: macOS & Linux desktop hosts and an iOS companion client.
 - **Hardening backlog**: Dual-stack IPv6 (`socket2`), streaming SHA-256 verification, `Range` resumable transfers, Android foreground `dataSync` service + wake lock, `x-file-mtime` restoration, Windows `\\?\` long paths, and CJK/Unicode fallback fonts — see [docs/ROBUSTNESS_AUDIT.md](docs/ROBUSTNESS_AUDIT.md).

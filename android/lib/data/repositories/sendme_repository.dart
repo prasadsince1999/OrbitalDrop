@@ -24,8 +24,66 @@ class SendMeRepository {
 
   Future<void> clearSavedCredentials() => store.clear();
 
-  Future<List<DiscoveredHost>> discoverHosts({int port = 54321}) =>
-      api.discoverLanHosts(port: port);
+  /// Discovers hosts via BLE discovery beacons + unicast TCP /24 sweep in parallel.
+  /// Every BLE hit is verified via direct Wi-Fi TCP `GET /api/health` before surfacing.
+  Future<List<DiscoveredHost>> discoverHosts({int port = 54321}) async {
+    final bleFuture = platform.scanBleBeacons();
+    final lanFuture = api.discoverLanHosts(port: port);
+    final results = await Future.wait<Object>([bleFuture, lanFuture]);
+    final bleHits = results[0] as List<BleBeaconHit>;
+    final lanHosts = results[1] as List<DiscoveredHost>;
+
+    final merged = <String, DiscoveredHost>{};
+    for (final h in lanHosts) {
+      merged['${h.ip}:${h.port}'] = h;
+    }
+
+    final verifiedBle = <DiscoveredHost>[];
+    if (bleHits.isNotEmpty) {
+      final probed = await Future.wait(
+        bleHits.map((b) async {
+          final key = '${b.ip}:${b.port}';
+          final existing = merged[key];
+          if (existing != null) {
+            return DiscoveredHost(
+              ip: existing.ip,
+              port: existing.port,
+              deviceName: existing.deviceName.contains('(BLE)')
+                  ? existing.deviceName
+                  : '${existing.deviceName} (BLE)',
+              version: existing.version,
+              viaBle: true,
+            );
+          }
+          final checked = await api.probeHost(b.ip, port: b.port);
+          if (checked == null) return null;
+          return DiscoveredHost(
+            ip: checked.ip,
+            port: checked.port,
+            deviceName: '${checked.deviceName} (BLE)',
+            version: checked.version,
+            viaBle: true,
+          );
+        }),
+      );
+      for (final h in probed) {
+        if (h != null) {
+          verifiedBle.add(h);
+          merged.remove('${h.ip}:${h.port}');
+        }
+      }
+    }
+
+    final out = <DiscoveredHost>[];
+    for (final h in merged.values) {
+      if (h.ip == '127.0.0.1') out.add(h);
+    }
+    out.addAll(verifiedBle);
+    for (final h in merged.values) {
+      if (h.ip != '127.0.0.1') out.add(h);
+    }
+    return out;
+  }
 
   Future<DiscoveredHost?> probeHost(String ip, {int port = 54321}) =>
       api.probeHost(ip, port: port);

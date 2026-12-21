@@ -146,6 +146,33 @@ class PlatformBridge {
     }
   }
 
+  Future<List<BleBeaconHit>> scanBleBeacons() async {
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>('scanBleBeacons');
+      if (raw == null) return const [];
+      final out = <BleBeaconHit>[];
+      for (final entry in raw) {
+        if (entry is Map) {
+          final ip = entry['ip']?.toString() ?? '';
+          final port = (entry['port'] as num?)?.toInt() ?? 0;
+          if (ip.isEmpty || port <= 0) continue;
+          out.add(
+            BleBeaconHit(
+              ip: ip,
+              port: port,
+              nonce: entry['nonce']?.toString() ?? '',
+              rssi: (entry['rssi'] as num?)?.toInt() ?? -100,
+              hotspot: entry['hotspot'] == true,
+            ),
+          );
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<void> deleteCacheFile(String path) async {
     await _channel.invokeMethod<bool>('deleteCacheFile', {'path': path});
   }

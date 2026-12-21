@@ -53,6 +53,7 @@ flowchart LR
 | `desktop/src/single_instance.rs` | Windows named mutex (`Local\KSMxTech_OrbitalDrop_SingleInstance`) + wake event to restore tray window |
 | `desktop/src/firewall.rs` | Inbound/outbound TCP `54321` status inspection (including Windows Firewall `Block`-rule detection) |
 | `desktop/src/hotspot.rs` | Windows Mobile Hotspot orchestration fallback when LAN AP isolation blocks peer-to-peer Wi-Fi |
+| `desktop/src/ble_beacon.rs` | Native WinRT 16-byte BLE discovery beacon (`OD\x01`, IPv4, port, nonce, **CRC-16/CCITT**, zero secrets) |
 | `desktop/src/orbital_cloud.rs` | 64-bit polar particle-cloud encoder/decoder with **CRC-12** verification across 6 cosmic palettes |
 | `desktop/src/galaxy_qr.rs` | High-contrast starlight-plate QR generator with 6 spiral-nebula themes (verified with `rqrr`) |
 | `desktop/src/orbital_icons.rs` | Convex-safe procedural vector icon renderer (zero external icon fonts) |
@@ -60,15 +61,17 @@ flowchart LR
 | `desktop/assets/` | Embedded PWA (`index.html`, `manifest.json`, `sw.js`), tray/app icons (`.ico`, `.png`, `.rgba`), fonts |
 | `android/lib/` | Flutter MVVM app (`data/`, `domain/`, `ui/core/`, `ui/features/home/`) |
 | `android/android/.../OrbitalCloudScanActivity.kt` | Native CameraX analyzer decoding 32-star dual polar rings with 2-frame CRC-12 lock |
+| `android/android/.../BleBeaconScanner.kt` | Bounded `2.6s` BLE manufacturer-data burst scanner verifying CRC-16 frames for Wi-Fi TCP handoff |
 | `android/android/.../FastDocumentFile.kt` | High-throughput SAF folder/document helper for batch Android uploads |
 | `android/test/` | Widget tests for pairing, layout, mission controls, and theme invariants |
 
 ## 2. Deterministic Connectivity & Discovery
 
 1. **Always-on host binding** — `bind_with_retry(port, 8, 250)` binds `0.0.0.0:54321` with short retries so relaunches after close/restart do not fail transiently on `AddrInUse`.
-2. **Unicast TCP subnet sweep** — When Wi-Fi is used without a QR scan, the Android client sweeps the active `/24` subnet directly over TCP `54321` (bypassing dropped UDP multicast `224.0.0.167` packets).
-3. **Windows Hotspot fallback** — Built-in control tile to spin up a direct PC hotspot when router AP isolation separates wireless clients.
-4. **Optional developer USB loopback** — When debugging an Android device over USB, Windows can auto-configure `adb reverse tcp:54321 tcp:54321`, exposing the host at `127.0.0.1:54321` on that device. End users do not need USB debugging enabled.
+2. **BLE discovery beacon → Wi-Fi TCP handoff** — Windows advertises a 16-byte Manufacturer Specific Data beacon (`0xFFFF`, `OD\x01`, flags, IPv4, port, 4-byte ephemeral nonce, CRC-16/CCITT — **no PIN or token**). Android runs a `2.6s` filtered burst scan in parallel with the `/24` sweep and verifies every beacon via direct Wi-Fi TCP `GET /api/health` before surfacing it as `(BLE)`.
+3. **Unicast TCP subnet sweep** — When Wi-Fi is used without a QR scan, the Android client sweeps the active `/24` subnet directly over TCP `54321` (bypassing dropped UDP multicast `224.0.0.167` packets).
+4. **Windows Hotspot fallback** — Built-in control tile to spin up a direct PC hotspot when router AP isolation separates wireless clients.
+5. **Optional developer USB loopback** — When debugging an Android device over USB, Windows can auto-configure `adb reverse tcp:54321 tcp:54321`, exposing the host at `127.0.0.1:54321` on that device. End users do not need USB debugging enabled.
 
 ## 3. HTTP & WebSocket API (`sendme/1` compatible)
 

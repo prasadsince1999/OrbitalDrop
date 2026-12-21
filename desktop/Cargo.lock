@@ -3552,6 +3552,7 @@ dependencies = [
  "tray-icon",
  "unicode-normalization",
  "uuid",
+ "windows",
 ]
 
 [[package]]

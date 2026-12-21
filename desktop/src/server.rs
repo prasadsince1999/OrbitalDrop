@@ -867,6 +867,7 @@ mod tests {
             auto_switch_retrieve: true,
             auto_copy_notes: false,
             launch_on_login: false,
+            ble_beacon_enabled: false,
         }
     }
 

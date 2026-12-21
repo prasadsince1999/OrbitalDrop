@@ -42,6 +42,7 @@ class MainActivity : FlutterActivity() {
         private const val PICK_MEDIA_REQ = 4103
         private const val PICK_DIR_REQ = 4104
         private const val SCAN_CLOUD_REQ = 4105
+        private const val BLE_SCAN_PERM_REQ = 4106
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -49,6 +50,7 @@ class MainActivity : FlutterActivity() {
     private var shareSink: EventChannel.EventSink? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingCloudResult: MethodChannel.Result? = null
+    private var pendingBleResult: MethodChannel.Result? = null
     private var pendingPickKind: String = "file"
     private var pendingInitialShare: Map<String, Any>? = null
 
@@ -179,6 +181,17 @@ class MainActivity : FlutterActivity() {
                         ioExecutor.execute {
                             val ok = openDownloadedFile(fileName)
                             mainHandler.post { result.success(ok) }
+                        }
+                    }
+                    "scanBleBeacons" -> {
+                        if (BleBeaconScanner.hasScanPermission(this)) {
+                            BleBeaconScanner.scanBurst(this) { hits ->
+                                mainHandler.post { result.success(hits) }
+                            }
+                        } else {
+                            pendingBleResult?.success(emptyList<Map<String, Any>>())
+                            pendingBleResult = result
+                            requestPermissions(BleBeaconScanner.requiredPermissions(), BLE_SCAN_PERM_REQ)
                         }
                     }
                     else -> result.notImplemented()
@@ -625,5 +638,27 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             false
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == BLE_SCAN_PERM_REQ) {
+            val cb = pendingBleResult
+            pendingBleResult = null
+            if (cb != null) {
+                if (BleBeaconScanner.hasScanPermission(this)) {
+                    BleBeaconScanner.scanBurst(this) { hits ->
+                        mainHandler.post { cb.success(hits) }
+                    }
+                } else {
+                    cb.success(emptyList<Map<String, Any>>())
+                }
+            }
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 }

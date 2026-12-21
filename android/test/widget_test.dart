@@ -95,6 +95,9 @@ class _FakePlatformBridge extends PlatformBridge {
   Future<void> deleteCacheFile(String path) async {}
 
   @override
+  Future<List<BleBeaconHit>> scanBleBeacons() async => const [];
+
+  @override
   Future<SharedIncomingPayload?> consumeInitialShare() async => null;
 
   @override
@@ -702,7 +705,7 @@ void main() {
       expect(find.text('ETA'), findsOneWidget);
       expect(find.text('mission_brief.pdf'), findsOneWidget);
       expect(find.text('telemetry_logs.json'), findsOneWidget);
-      expect(find.text('SAVE'), findsNWidgets(2));
+      expect(find.text('DOCK'), findsNWidgets(2));
       expect(find.text('DROP BAY DESTINATION'), findsOneWidget);
       expect(find.text('RETRIEVE 2 PAYLOADS'), findsOneWidget);
       expect(find.text('ARMED'), findsOneWidget);
@@ -766,16 +769,17 @@ void main() {
       await tester.tap(find.text('RETRIEVE'));
       await tester.pumpAndSettle();
 
-      // Incoming PC note and file both appear inside Orbital Inbox, with dynamic Drop All chip while offered
+      // Incoming PC note and file both appear inside Orbital Inbox, with dynamic Abort All chip while offered
       expect(find.text('drop_me.pdf'), findsOneWidget);
       expect(find.text('https://orbital.example'), findsOneWidget);
       expect(find.text('COPY'), findsOneWidget);
-      expect(find.text('Drop All'), findsOneWidget);
+      expect(find.text('Abort All'), findsOneWidget);
+      expect(find.text('DOCK'), findsOneWidget);
 
       // Default autoReceive is OFF so first-time users see incoming approval + landing sequence
       expect(vm.autoReceive, isFalse);
 
-      // Download transitions row smoothly, plays ONE 5.8s descent, records History, flips Drop All -> Clear, and parks at BAY
+      // Download transitions row smoothly, plays ONE 5.8s descent, records History, flips Abort All -> Clear, and parks at BAY
       await vm.downloadFromPc(api.offered.first);
       await tester.pump();
       expect(find.text('drop_me.pdf'), findsOneWidget);

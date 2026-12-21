@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ble_beacon;
 mod config;
 mod firewall;
 mod galaxy_qr;

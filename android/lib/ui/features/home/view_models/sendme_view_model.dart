@@ -140,7 +140,7 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   void dismissOfferedFile(String fileId) {
     if (_dismissedOfferedIds.add(fileId)) {
-      _setStatusToast('Dropped pending payload');
+      _setStatusToast('Aborted pending payload');
       notifyListeners();
     }
   }
@@ -151,8 +151,8 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
     _dismissedOfferedIds.addAll(ids);
     _setStatusToast(
       ids.length == 1
-          ? 'Dropped 1 pending payload'
-          : 'Dropped ${ids.length} pending payloads',
+          ? 'Aborted 1 pending payload'
+          : 'Aborted ${ids.length} pending payloads',
     );
     notifyListeners();
   }
@@ -502,6 +502,14 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       _discovered = await _repo.discoverHosts();
+      final bleCount = _discovered.where((h) => h.viaBle).length;
+      if (bleCount > 0) {
+        _setStatusToast(
+          bleCount == 1
+              ? 'BLE beacon verified 1 host on LAN'
+              : 'BLE beacon verified $bleCount hosts on LAN',
+        );
+      }
     } catch (e) {
       _errorMessage = 'LAN scan failed: $e';
     } finally {

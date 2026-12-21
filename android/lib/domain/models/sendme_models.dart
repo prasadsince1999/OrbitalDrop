@@ -8,14 +8,32 @@ class DiscoveredHost {
     required this.port,
     required this.deviceName,
     required this.version,
+    this.viaBle = false,
   });
 
   final String ip;
   final int port;
   final String deviceName;
   final String version;
+  final bool viaBle;
 
   String get baseUrl => 'http://$ip:$port';
+}
+
+class BleBeaconHit {
+  const BleBeaconHit({
+    required this.ip,
+    required this.port,
+    required this.nonce,
+    required this.rssi,
+    this.hotspot = false,
+  });
+
+  final String ip;
+  final int port;
+  final String nonce;
+  final int rssi;
+  final bool hotspot;
 }
 
 class PairCredentials {

@@ -898,7 +898,7 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                               onTrailingIcon: () =>
                                   _showHistorySheet(context, vm, pal),
                               actionLabel: offered.isNotEmpty
-                                  ? 'Drop All'
+                                  ? 'Abort All'
                                   : (vm.canClearRetrieveInbox ? 'Clear' : null),
                               actionColor: offered.isNotEmpty
                                   ? pal.error
@@ -1037,7 +1037,7 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                               subtitle:
                                                   '${formatBytes(offered[i].size)} • ${shortNodeLabel(peer)} • PKT-${(i + 1).toString().padLeft(2, '0')}',
                                               pal: pal,
-                                              actionLabel: 'SAVE',
+                                              actionLabel: 'DOCK',
                                               onAction: () =>
                                                   vm.downloadFromPc(offered[i]),
                                               onRemove: () =>
