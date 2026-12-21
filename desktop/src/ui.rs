@@ -1269,24 +1269,49 @@ impl SendMeApp {
                                                             row_ic,
                                                             dot_col,
                                                         );
-                                                        ui.vertical(|ui| {
-                                                            ui.spacing_mut().item_spacing.y = 0.0;
-                                                            let short = truncate_label(&item.name, 22);
-                                                            ui.label(
-                                                                egui::RichText::new(short)
-                                                                    .size(11.0)
-                                                                    .strong()
-                                                                    .color(pal.text),
-                                                            );
-                                                            ui.label(
-                                                                egui::RichText::new(format_bytes(
-                                                                    item.size,
-                                                                ))
-                                                                .monospace()
-                                                                .size(9.0)
-                                                                .color(pal.muted),
-                                                            );
-                                                        });
+                                                        let action_w = 18.0_f32;
+                                                        let text_w = (ui.available_width()
+                                                            - action_w
+                                                            - 6.0)
+                                                            .max(40.0);
+                                                        ui.allocate_ui_with_layout(
+                                                            Vec2::new(text_w, 26.0),
+                                                            egui::Layout::top_down(
+                                                                egui::Align::LEFT,
+                                                            ),
+                                                            |ui| {
+                                                                ui.set_width(text_w);
+                                                                ui.set_clip_rect(
+                                                                    ui.clip_rect()
+                                                                        .intersect(ui.max_rect()),
+                                                                );
+                                                                ui.spacing_mut().item_spacing.y =
+                                                                    0.0;
+                                                                ui.add(
+                                                                    egui::Label::new(
+                                                                        egui::RichText::new(
+                                                                            &item.name,
+                                                                        )
+                                                                        .size(10.5)
+                                                                        .strong()
+                                                                        .color(pal.text),
+                                                                    )
+                                                                    .truncate(),
+                                                                )
+                                                                .on_hover_text(&item.name);
+                                                                ui.add(
+                                                                    egui::Label::new(
+                                                                        egui::RichText::new(
+                                                                            format_bytes(item.size),
+                                                                        )
+                                                                        .monospace()
+                                                                        .size(8.6)
+                                                                        .color(pal.muted),
+                                                                    )
+                                                                    .truncate(),
+                                                                );
+                                                            },
+                                                        );
                                                         ui.with_layout(
                                                             egui::Layout::right_to_left(
                                                                 egui::Align::Center,
@@ -1953,38 +1978,64 @@ impl SendMeApp {
                                                         ic_glyph,
                                                         accent,
                                                     );
-                                                    ui.vertical(|ui| {
-                                                        ui.spacing_mut().item_spacing.y = 0.0;
-                                                        ui.label(
-                                                            egui::RichText::new(truncate_label(
-                                                                &r.name,
-                                                                15,
-                                                            ))
-                                                            .size(10.0)
-                                                            .strong()
-                                                            .color(pal.text),
-                                                        );
-                                                        ui.label(
-                                                            egui::RichText::new(if r.pending_approval {
-                                                                format!(
-                                                                    "{} • AWAITING OK",
-                                                                    format_bytes(r.size)
+                                                    let action_w = if r.pending_approval {
+                                                        76.0_f32
+                                                    } else {
+                                                        74.0_f32
+                                                    };
+                                                    let text_w = (ui.available_width()
+                                                        - action_w
+                                                        - 6.0)
+                                                        .max(40.0);
+                                                    let sub_text = if r.pending_approval {
+                                                        format!(
+                                                            "{} • PENDING",
+                                                            format_bytes(r.size)
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "{} • {src_short} • {pkt}",
+                                                            format_bytes(r.size)
+                                                        )
+                                                    };
+                                                    ui.allocate_ui_with_layout(
+                                                        Vec2::new(text_w, 26.0),
+                                                        egui::Layout::top_down(egui::Align::LEFT),
+                                                        |ui| {
+                                                            ui.set_width(text_w);
+                                                            ui.set_clip_rect(
+                                                                ui.clip_rect()
+                                                                    .intersect(ui.max_rect()),
+                                                            );
+                                                            ui.spacing_mut().item_spacing.y = 0.0;
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(&r.name)
+                                                                        .size(10.0)
+                                                                        .strong()
+                                                                        .color(pal.text),
                                                                 )
-                                                            } else {
-                                                                format!(
-                                                                    "{} • {src_short} • {pkt}",
-                                                                    format_bytes(r.size)
+                                                                .truncate(),
+                                                            )
+                                                            .on_hover_text(&r.name);
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(&sub_text)
+                                                                        .monospace()
+                                                                        .size(7.4)
+                                                                        .color(
+                                                                            if r.pending_approval {
+                                                                                pal.amber
+                                                                            } else {
+                                                                                pal.muted
+                                                                            },
+                                                                        ),
                                                                 )
-                                                            })
-                                                            .monospace()
-                                                            .size(7.4)
-                                                            .color(if r.pending_approval {
-                                                                pal.amber
-                                                            } else {
-                                                                pal.muted
-                                                            }),
-                                                        );
-                                                    });
+                                                                .truncate(),
+                                                            )
+                                                            .on_hover_text(&sub_text);
+                                                        },
+                                                    );
                                                     ui.with_layout(
                                                         egui::Layout::right_to_left(
                                                             egui::Align::Center,
@@ -3107,26 +3158,54 @@ impl SendMeApp {
                                                     FontId::monospace(7.0),
                                                     dir_col,
                                                 );
-                                                ui.vertical(|ui| {
-                                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                                    ui.label(
-                                                        egui::RichText::new(truncate_label(&h.name, 25))
-                                                            .size(9.4)
-                                                            .strong()
-                                                            .color(pal.text),
-                                                    );
-                                                    ui.label(
-                                                        egui::RichText::new(format!(
-                                                            "{} • {} • {}",
-                                                            format_bytes(h.size),
-                                                            short_node_label(&h.peer, 8),
-                                                            h.at
-                                                        ))
-                                                        .monospace()
-                                                        .size(7.2)
-                                                        .color(pal.muted),
-                                                    );
-                                                });
+                                                let has_file = h
+                                                    .saved_path
+                                                    .as_ref()
+                                                    .map(|sp| PathBuf::from(sp).is_file())
+                                                    .unwrap_or(false);
+                                                let action_w = if has_file { 62.0_f32 } else { 0.0_f32 };
+                                                let text_w = (ui.available_width()
+                                                    - action_w
+                                                    - if has_file { 6.0 } else { 0.0 })
+                                                    .max(40.0);
+                                                let h_sub = format!(
+                                                    "{} • {} • {}",
+                                                    format_bytes(h.size),
+                                                    short_node_label(&h.peer, 8),
+                                                    h.at
+                                                );
+                                                ui.allocate_ui_with_layout(
+                                                    Vec2::new(text_w, 25.0),
+                                                    egui::Layout::top_down(egui::Align::LEFT),
+                                                    |ui| {
+                                                        ui.set_width(text_w);
+                                                        ui.set_clip_rect(
+                                                            ui.clip_rect()
+                                                                .intersect(ui.max_rect()),
+                                                        );
+                                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&h.name)
+                                                                    .size(9.4)
+                                                                    .strong()
+                                                                    .color(pal.text),
+                                                            )
+                                                            .truncate(),
+                                                        )
+                                                        .on_hover_text(&h.name);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&h_sub)
+                                                                    .monospace()
+                                                                    .size(7.2)
+                                                                    .color(pal.muted),
+                                                            )
+                                                            .truncate(),
+                                                        )
+                                                        .on_hover_text(&h_sub);
+                                                    },
+                                                );
                                                 if let Some(ref sp) = h.saved_path {
                                                     let p = PathBuf::from(sp);
                                                     if p.is_file() {

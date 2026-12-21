@@ -12,11 +12,10 @@ flutter test
 flutter build apk --release
 ```
 
-Install over USB debugging:
+Install over USB during development (optional — normal users pair over Wi-Fi or Hotspot):
 
 ```bash
 adb install -r build/app/outputs/flutter-apk/app-release.apk
-adb reverse tcp:54321 tcp:54321
 ```
 
 ## Key Modules

@@ -1,25 +1,35 @@
 <div align="center">
   <img src="docs/assets/orbitaldrop-logo.png" alt="OrbitalDrop logo" width="96" />
   <h1>ORBITALDROP</h1>
-  <p><strong>Deterministic Windows ↔ Android file transfer over Wi-Fi, Hotspot, and USB ADB — built to replace flaky UDP multicast discovery.</strong></p>
+  <p><strong>Deterministic Windows ↔ Android file transfer over Wi-Fi, Hotspot, and browser — zero multicast, zero cloud.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/host-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust host" />
-    <img src="https://img.shields.io/badge/client-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter client" />
-    <img src="https://img.shields.io/badge/discovery-Zero--Multicast%20TCP-22C55E?style=flat-square" alt="Zero-multicast TCP" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT License" /></a>
+    <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F59E0B?style=flat-square" alt="PRs Welcome" /></a>
+    <img src="https://img.shields.io/badge/desktop-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust desktop host" />
+    <img src="https://img.shields.io/badge/android-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter Android client" />
     <img src="https://img.shields.io/badge/tests-31%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>
-    <a href="#screenshots">Screenshots</a> ·
+    <a href="#live-mission-demos">Live Demos</a> ·
     <a href="#why-orbitaldrop">Why OrbitalDrop</a> ·
-    <a href="#architecture">Architecture</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#project-layout">Project Layout</a> ·
     <a href="#build--run">Build &amp; Run</a> ·
-    <a href="docs/ARCHITECTURE.md">Deep Dive</a> ·
-    <a href="docs/ROBUSTNESS_AUDIT.md">Robustness Audit</a> ·
-    <a href="CHANGELOG.md">Changelog</a>
+    <a href="#roadmap--contributions">Roadmap</a> ·
+    <a href="docs/ARCHITECTURE.md">Architecture</a>
   </p>
 </div>
+
+---
+
+## Live Mission Demos
+
+| `ORBITAL-9` Launch & Fairing Jettison (`Transit`) | `ORBITAL-RX` EDL Separation & Splashdown (`Retrieve`) |
+| :---: | :---: |
+| <img src="docs/assets/demo-launch.gif" alt="OrbitalDrop live rocket launch animation" width="290" /> | <img src="docs/assets/demo-retrieve.gif" alt="OrbitalDrop live capsule retrieve animation" width="290" /> |
+| Stage notes or files inside the open fairing → `LAUNCH 1 PAYLOAD` → ignition, fairing separation, payload deploy, retro-burn return. | Incoming payload awaits `OK` / `DROP` (or `Drop All`) → `RETRIEVE 1 PAYLOAD` → umbilical jettison, plasma entry, main chute descent, ocean splashdown (`LOCKED`). |
 
 ---
 
@@ -32,25 +42,25 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 | Failure Mode | Typical Multicast Tools | OrbitalDrop |
 | --- | --- | --- |
 | Router drops UDP multicast | Devices vanish on the same Wi-Fi | **Unicast TCP `/24` sweep** on port `54321` |
-| Router AP isolation / VPN active | No route between phone and PC | **USB ADB bridge** (`127.0.0.1:54321`) + **Windows Hotspot** fallback |
-| Mobile browser / background kills | Listener stops responding | **Always-listening Windows host** (`0.0.0.0:54321`) + embedded PWA |
+| Router AP isolation / VPN active | No route between phone and PC | **Built-in Windows Hotspot** direct fallback + **QR / Orbital Cloud** pairing |
+| Mobile browser / background kills | Listener stops responding | **Always-listening desktop host** (`0.0.0.0:54321`) + embedded browser PWA |
 | Relaunching closed desktop window | Duplicate process / unbound port | **Named mutex + wake event** restores tray host cleanly |
 | Interrupted or duplicate uploads | Corrupt files or overwrites | **RAII `.orbitaldrop_*.part` atomic writes** + filename deduplication |
-| Unwanted incoming files | Silently saved or confusing modal | **Quarantine inbox** (`auto_accept = false` default) with `OK` / `DROP` |
+| Unwanted incoming files | Silently saved or confusing modal | **Quarantine inbox** (`auto_accept = false` default) with `OK` / `DROP` / `Drop All` |
 
 ---
 
 ## Screenshots
 
-### Windows Host (`408×716` fixed-aspect resizable tray shell, `v23` / `v21` Control)
+### Windows Host (`desktop/` — `408×716` fixed-aspect resizable tray shell)
 
-| Retrieve (`Drop All` + `RETRIEVE 3`) | Transit (staged `TEXT`/`PASTE` + `LAUNCH`) | Control (PIN redacted + `⏻` Quit, `v21`) |
+| Retrieve (`OPEN` + folder reveal, `v24`) | Transit (staged crate + `LAUNCH`, `v24`) | Control (PIN redacted + `⏻` Quit, `v21`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/windows-retrieve.png" alt="OrbitalDrop Windows Retrieve tab" width="260" /> | <img src="docs/assets/windows-transit.png" alt="OrbitalDrop Windows Transit tab" width="260" /> | <img src="docs/assets/windows-control.png" alt="OrbitalDrop Windows Control tab" width="260" /> |
 
-### Android Companion (`Flutter` + `CameraX`, `v23` / `v18.3` Control)
+### Android Companion (`android/` — Flutter + Kotlin CameraX)
 
-| Retrieve (telemetry ticker + `SYNC DROP`) | Transit (telemetry ticker + `LAUNCH`) | Control (LAN / QR / rules, `v18.3`) |
+| Retrieve (telemetry ticker + `SYNC DROP`, `v23`) | Transit (telemetry ticker + `LAUNCH`, `v23`) | Control (LAN / rules, `v18.3`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/android-retrieve.png" alt="OrbitalDrop Android Retrieve tab" width="250" /> | <img src="docs/assets/android-transit.png" alt="OrbitalDrop Android Transit tab" width="250" /> | <img src="docs/assets/android-control.png" alt="OrbitalDrop Android Control tab" width="250" /> |
 
@@ -68,94 +78,113 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 
 - **Zero-multicast connectivity stack**
   - Direct **Wi-Fi LAN** (`GET /api/health` TCP sweep across active `/24` subnet).
-  - Automatic **USB ADB reverse bridge** (`adb reverse tcp:54321 tcp:54321`) for full-speed transfers even when Wi-Fi is isolated or disconnected.
   - Built-in **Windows Mobile Hotspot** control tile and **Firewall `Block`-rule** diagnostics.
-  - Embedded **browser PWA fallback** (`assets/index.html`) served directly by the Windows host for zero-install devices.
+  - Embedded **browser PWA fallback** (`desktop/assets/index.html`) served directly by the desktop host for zero-install devices.
 - **Two optical pairing modes**
-  - **Orbital Cloud** (`src/orbital_cloud.rs` ↔ `OrbitalCloudScanActivity.kt`): 64-bit dual polar-ring particle orb encoding host IPv4 + 6-digit PIN + **CRC-12**, decoded via native CameraX with 2-frame lock.
-  - **Galaxy QR** (`src/galaxy_qr.rs` ↔ `mobile_scanner`): Spiral-nebula framed pairing QR on a high-contrast starlight plate (`rqrr`-verified across 6 cosmic palettes).
+  - **Orbital Cloud** (`desktop/src/orbital_cloud.rs` ↔ `OrbitalCloudScanActivity.kt`): 64-bit dual polar-ring particle orb encoding host IPv4 + 6-digit PIN + **CRC-12**, decoded via native CameraX with 2-frame lock.
+  - **Galaxy QR** (`desktop/src/galaxy_qr.rs` ↔ `mobile_scanner`): Spiral-nebula framed pairing QR on a high-contrast starlight plate (`rqrr`-verified across 6 cosmic palettes).
 - **Mission-grade transfer engine (`sendme/1` compatible)**
-  - Streaming raw uploads (`POST /api/upload-raw`), outgoing downloads (`GET /api/download/{id}`), live text/URL notes (`POST /api/text`), and WebSocket state sync (`GET /api/ws`).
+  - Streaming raw uploads (`POST /api/upload-raw`), outgoing downloads (`GET /api/download/{id}`), staged text/URL notes (`POST /api/text`), and WebSocket state sync (`GET /api/ws`).
   - Automatic RAII cleanup of partial `.orbitaldrop_*.part` files, startup stale-`.part` sweep, path-traversal sanitization, zero-byte handling, and concurrent filename collision safety.
-  - Legacy `SendMe` config/download migration with atomic `config.json` + `.bak` recovery.
+  - Quarantine inbox outside `Downloads`, metadata-only 50-entry `MISSION HISTORY`, direct file `OPEN` (blocking auto-execution of scripts/executables on Windows), and legacy `SendMe` config migration.
 - **Unified aerospace visual system**
-  - Bundled `Space Grotesk` + `JetBrains Mono` (including genuine weight-`800` **`JetBrainsMono-ExtraBold.ttf`** for the `ORBITALDROP` wordmark on both platforms).
-  - **100% bespoke procedural vector icons** (`src/orbital_icons.rs`, `orbital_icons.dart`) — Android `MaterialIcons-Regular.otf` shrunk **99.9%** (`1,645,184` → `1,420 bytes`), Windows dead icon font removed (`-1.30 MB` binary size reduction in v18).
-  - Canonical **category-colored payload crates** across tiles, queue rows, rocket fairing stacks, and deployed pods:
-    - `MEDIA` Blue (`#38BDF8`) · `FILE` Red (`#EF4444`) · `FOLDER` Amber (`#F59E0B`) · `TEXT` Green (`#22C55E`) · `PASTE` Purple (`#A855F7`) · `APP` Pink (`#F472B6`).
-  - Distinct pairing glyphs: Windows renders a **QR matrix** (display host); Android renders a **laser reticle** (scanner client).
-  - `6.8s` `ORBITAL-9` rocket launch/fairing jettison/retro-burn and `5.8s` `ORBITAL-RX` EDL umbilical separation/gravity fall/chute descent synced to 4-stage mission sequencers (`STAGED`/`ORBIT`/`DEPLOY`/`RTN` and `ARMED`/`ENTRY`/`CHUTE`/`BAY`).
-- **6 Android staging modes**: `FILE`, `MEDIA`, `FOLDER` (via `FastDocumentFile.kt`), `TEXT`, `PASTE` (including clipboard screenshots), and `APP` (installed APKs), plus native Android Share Sheet integration (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
+  - Bundled `Space Grotesk` + `JetBrains Mono` (including weight-`800` `JetBrainsMono-ExtraBold.ttf` for the `ORBITALDROP` wordmark on both platforms).
+  - **100% bespoke procedural vector icons** (`desktop/src/orbital_icons.rs`, `android/lib/ui/core/orbital_icons.dart`) — Android `MaterialIcons-Regular.otf` shrunk **99.9%** (`1,645,184` → `1,420 bytes`).
+  - Canonical **category-colored payload crates**: `MEDIA` Blue (`#38BDF8`) · `FILE` Red (`#EF4444`) · `FOLDER` Amber (`#F59E0B`) · `TEXT` Green (`#22C55E`) · `PASTE` Purple (`#A855F7`) · `APP` Pink (`#F472B6`).
+  - **6 Android staging modes**: `FILE`, `MEDIA`, `FOLDER` (`FastDocumentFile.kt`), `TEXT`, `PASTE` (incl. clipboard screenshots), and `APP` (installed APKs), plus native Android Share Sheet integration.
 
 ---
+
+## Project Layout
+
+```text
+OrbitalDrop/
+├── desktop/            # Windows host (Rust + Axum + Tokio + egui) & embedded web PWA
+│   ├── src/            # Server, UI, optical pairing, firewall/hotspot, single-instance guard
+│   ├── assets/         # PWA (index.html, sw.js), fonts, icons (.ico / .png / .rgba)
+│   └── Cargo.toml
+├── android/            # Android companion (Flutter + Kotlin CameraX)
+│   ├── lib/            # MVVM app (data, domain, orbital icons/components/painters)
+│   ├── android/        # Native CameraX Orbital Cloud decoder & FastDocumentFile
+│   └── test/           # Unit & widget tests
+├── docs/               # ARCHITECTURE.md, ROBUSTNESS_AUDIT.md, screenshots & demo GIFs
+├── CHANGELOG.md        # Engineering history (v0.1 – v24)
+├── CONTRIBUTING.md     # Setup, PR guidelines & open missions
+└── LICENSE             # MIT License (bundled fonts: SIL OFL 1.1)
+```
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  WIN["Windows Host<br/>Rust · egui · Axum<br/>0.0.0.0:54321"]
-  AND["Android Companion<br/>Flutter · Kotlin CameraX"]
-  PWA["Embedded Web PWA<br/>assets/index.html"]
+  WIN["Windows Host<br/>desktop/ · Rust · egui · Axum<br/>0.0.0.0:54321"]
+  AND["Android Companion<br/>android/ · Flutter · CameraX"]
+  PWA["Embedded Web PWA<br/>desktop/assets/index.html"]
   DISK[("Downloads/OrbitalDrop<br/>atomic .part -> final")]
 
-  AND <-->|"TCP HTTP/WS + Bearer Token<br/>(Wi-Fi · Hotspot · USB ADB)"| WIN
+  AND <-->|"TCP HTTP/WS + Bearer Token<br/>(Wi-Fi · Hotspot)"| WIN
   PWA <-->|"HTTP/WS"| WIN
   WIN --> DISK
 ```
 
-For full module layout, HTTP/WS endpoints, single-instance locking, optical CRC-12 layout, and state-machine timings, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For release history from `v0.1` through `v23`, see [CHANGELOG.md](CHANGELOG.md).
+For full module layout, HTTP/WS endpoints, single-instance locking, optical CRC-12 layout, and optional developer USB loopback details, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For release history from `v0.1` through `v24`, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
 ## Build & Run
 
 ### Prerequisites
-- **Windows Host**: Rust toolchain (`rustc` / `cargo` 2021 edition) + MSVC Build Tools (`rc.exe` optional for embedding `assets/orbitaldrop.ico`).
-- **Android Client**: Flutter SDK (Dart `^3.13.0`), Android SDK + JDK 17, `adb` for USB deployment/bridging.
+- **Windows Host (`desktop/`)**: Rust toolchain (`rustc` / `cargo` 2021 edition) + MSVC Build Tools (`rc.exe` optional for embedding `desktop/assets/orbitaldrop.ico`).
+- **Android Client (`android/`)**: Flutter SDK (Dart `^3.13.0`), Android SDK + JDK 17.
 
-### Windows Host (Rust)
+### Windows Host
 
 ```powershell
+cd desktop
 cargo test
 cargo build --release
 .\target\release\sendme.exe
 ```
 
-### Android Companion (Flutter)
+### Android Companion
 
 ```powershell
-cd android_app
+cd android
 flutter pub get
 dart format lib test
 flutter analyze
 flutter test
 flutter build apk --release
-
-# Install over USB debugging and enable direct loopback bridge
-adb install -r build\app\outputs\flutter-apk\app-release.apk
-adb reverse tcp:54321 tcp:54321
 ```
 
 ---
 
-## Verification Receipts (`v23`)
+## Verification Receipts (`v24`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
-| Windows Rust tests | `cargo test` | **31 / 31 passed** (incl. staged text / `reject_all_pending`, legacy `.pending\` migration, bogus empty dir cleanup, metadata-only archive, PIN rate limit `429`, `64 KB` JSON cap `413`, `ct_eq`, dotfile preservation, `x-file-mtime`, CRC-12, 48/48 Galaxy QR decodes via `rqrr`, firewall block rules, `.part` cleanup, config migration) |
-| Windows release build | `cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,103,872` bytes** |
-| Android static checks | `dart format lib test && flutter analyze` | **0 issues** |
-| Android unit/widget tests | `flutter test` | **9 / 9 passed** (incl. `Drop All` → `Clear` transition, `autoReceive == false`, `5.8s` descent → parked `BAY`, History persistence, `.bak`/`.tmp` deletion) |
-| Android release APK | `flutter build apk --release` | **`65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`) |
-| Live upload probe (`v15`) | Unauth + auth `256 KB` HTTP upload | Unauth rejected (`Unauthorized`); auth returned `HTTP 200`, auto-switched to `Retrieve`, `25.0 MB/s`, `ETA: 00:00` |
+| Windows Rust tests | `cd desktop && cargo test` | **31 / 31 passed** |
+| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,108,480` bytes** |
+| Windows live animations | `PrintWindow` capture (`570×999`) | **`demo-launch.gif`** (`36` frames, `1.28 MB`) & **`demo-retrieve.gif`** (`36` frames, `1.41 MB`), zero row overlap verified on pending (`PENDING`) & saved (`OPEN`) rows |
+| Android static checks (`v23`) | `cd android && dart format lib test && flutter analyze` | **0 issues** (folder renamed `android_app/` → `android/`, code unchanged) |
+| Android unit/widget tests (`v23`) | `cd android && flutter test` | **9 / 9 passed** |
+| Android release APK (`v23`) | `cd android && flutter build apk --release` | **`65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`) |
 
 ---
 
-## Known Limitations & Security Scope
+## Roadmap & Contributions
 
-- **Trusted LAN / USB threat model**: Traffic uses HTTP + Bearer tokens + 6-digit pairing PIN / QR secret (no public-CA TLS, to keep zero-install browser PWA and raw LAN-IP access working without certificate warnings). Do not expose TCP port `54321` to the public internet.
-- **Physical optical test pending**: **Orbital Cloud** decoding passes algorithmic round-trip and CRC-12 tests across palettes and rotation offsets, but real-world phone-to-laptop camera lock-on across glare/distance has not yet been field-tested.
-- **Android release keystore pending**: `android/app/build.gradle.kts` supports opt-in `android/key.properties` signing; create a private release keystore before distributing public APKs.
-- **Open backlog items**: Dual-stack IPv6 (`socket2`), streaming SHA-256 verification on upload/download, Android foreground `dataSync` service + wake lock, `Range` resume, applying `x-file-mtime` on disk, Windows `\\?\` long paths, and CJK/Unicode fallback font in egui — see [docs/ROBUSTNESS_AUDIT.md](docs/ROBUSTNESS_AUDIT.md).
-- **Mid-flight rocket capture pending**: Unit/logic timing (`6.8s`) is implemented and inspected on pad; mid-flight fairing-drift/payload-dissolve frames have not been screen-recorded yet.
-- **License**: Choose and add a `LICENSE` file (e.g., `MIT` or `Apache-2.0`) before accepting external contributions. Bundled fonts (`JetBrains Mono`, `Space Grotesk`) use the **SIL Open Font License 1.1**.
+Contributions are warmly welcome — **OrbitalDrop** is open to engineers, designers, and testers who want to make local-first, zero-cloud file transfer rock solid across every network and platform. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, PR guidelines, and open missions:
+
+- **BLE discovery beacon → Wi-Fi handoff**: Tiny Bluetooth Low Energy advertisements exchange host IP/port/token when Wi-Fi multicast or subnet scanning is blocked, then immediately hand off to direct Wi-Fi TCP / Wi-Fi Direct for full-speed transfer (bulk Bluetooth itself is far too slow at ~0.2–2 MB/s).
+- **Opt-in encrypted internet relay / signaling**: Cross-network pairing via STUN/WebRTC or Noise/X25519 end-to-end encrypted relay — strictly opt-in so LAN-only transfers remain completely offline.
+- **More platforms**: macOS & Linux desktop hosts and an iOS companion client.
+- **Hardening backlog**: Dual-stack IPv6 (`socket2`), streaming SHA-256 verification, `Range` resumable transfers, Android foreground `dataSync` service + wake lock, `x-file-mtime` restoration, Windows `\\?\` long paths, and CJK/Unicode fallback fonts — see [docs/ROBUSTNESS_AUDIT.md](docs/ROBUSTNESS_AUDIT.md).
+
+## Security Scope
+
+OrbitalDrop is built for **trusted local networks** (HTTP + Bearer tokens + 6-digit pairing PIN / QR secret; no public-CA TLS so raw LAN-IP and browser PWA access work without certificate warnings). Do not expose TCP port `54321` directly to the public internet.
+
+## License
+
+Licensed under the [MIT License](LICENSE). Bundled fonts (`JetBrains Mono`, `Space Grotesk`) are distributed under the **SIL Open Font License 1.1**.

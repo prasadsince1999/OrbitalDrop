@@ -1,17 +1,17 @@
 # OrbitalDrop Architecture
 
-OrbitalDrop reverses the typical LAN file-transfer discovery model: instead of relying on fragile UDP multicast broadcasts across sleeping mobile radios and consumer Wi-Fi routers, the **Windows desktop app runs as an always-listening host** (`0.0.0.0:54321`) and **every client connects deterministically over TCP** via Wi-Fi LAN, Windows Mobile Hotspot, or USB (`adb reverse tcp:54321 tcp:54321`).
+OrbitalDrop reverses the typical LAN file-transfer discovery model: instead of relying on fragile UDP multicast broadcasts across sleeping mobile radios and consumer Wi-Fi routers, the **Windows desktop app runs as an always-listening host** (`0.0.0.0:54321`) and **every client connects deterministically over TCP** via Wi-Fi LAN or Windows Mobile Hotspot (plus an optional `adb reverse` loopback tunnel for developers debugging over USB).
 
 ```mermaid
 flowchart LR
   subgraph WIN["Windows Host (Rust + egui + Axum)"]
     direction TB
     UI["egui Mission Shell<br/>(408x716, JetBrains Mono)"]
-    ICON["Bespoke Vector Icons<br/>(src/orbital_icons.rs)"]
+    ICON["Bespoke Vector Icons<br/>(desktop/src/orbital_icons.rs)"]
     CLOUD["Optical Pairing Engine<br/>(orbital_cloud.rs + galaxy_qr.rs)"]
     SI["Single-Instance Lock<br/>(Mutex + Wake Event)"]
     NET["Axum HTTP/WS Server<br/>(0.0.0.0:54321)"]
-    SYS["Firewall / Hotspot /<br/>ADB Reverse Manager"]
+    SYS["Firewall / Hotspot /<br/>Dev Loopback Bridge"]
     DISK[("Downloads/OrbitalDrop<br/>(atomic .part -> final)")]
   end
 
@@ -25,7 +25,7 @@ flowchart LR
   end
 
   subgraph WEB["Zero-Install Fallback"]
-    PWA["Embedded PWA<br/>(assets/index.html, sw.js)"]
+    PWA["Embedded PWA<br/>(desktop/assets/index.html, sw.js)"]
   end
 
   UI --> ICON
@@ -46,29 +46,29 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| `src/main.rs` | Single-instance guard, Tokio runtime thread, frameless `eframe` window (`408×716`) |
-| `src/server.rs` | Axum router, streaming raw upload/download, atomic `.part` writes, WebSocket event bus, embedded PWA |
-| `src/state.rs` | Shared `AppState`, quarantine inbox (`auto_accept`), transfer telemetry, outgoing payload queue, mission log |
-| `src/config.rs` | Atomic `config.json` + `.bak` recovery, legacy `SendMe` → `OrbitalDrop` config/folder migration |
-| `src/single_instance.rs` | Windows named mutex (`Local\KSMxTech_OrbitalDrop_SingleInstance`) + wake event to restore tray window |
-| `src/firewall.rs` | Inbound/outbound TCP `54321` status inspection (including Windows Firewall `Block`-rule detection) |
-| `src/hotspot.rs` | Windows Mobile Hotspot orchestration fallback when LAN AP isolation blocks peer-to-peer Wi-Fi |
-| `src/orbital_cloud.rs` | 64-bit polar particle-cloud encoder/decoder with **CRC-12** verification across 6 cosmic palettes |
-| `src/galaxy_qr.rs` | High-contrast starlight-plate QR generator with 6 spiral-nebula themes (verified with `rqrr`) |
-| `src/orbital_icons.rs` | Convex-safe procedural vector icon renderer (zero external icon fonts) |
-| `src/ui.rs` | Full Windows `Retrieve`, `Transit`, `Control`, and `Orbital Cloud / QR` UI & animations |
-| `assets/` | Embedded PWA (`index.html`, `manifest.json`, `sw.js`), tray/app icons (`.ico`, `.png`, `.rgba`), fonts |
-| `android_app/lib/` | Flutter MVVM app (`data/`, `domain/`, `ui/core/`, `ui/features/home/`) |
-| `android_app/android/.../OrbitalCloudScanActivity.kt` | Native CameraX analyzer decoding 32-star dual polar rings with 2-frame CRC-12 lock |
-| `android_app/android/.../FastDocumentFile.kt` | High-throughput SAF folder/document helper for batch Android uploads |
-| `android_app/test/` | Widget tests for pairing, layout, mission controls, and theme invariants |
+| `desktop/src/main.rs` | Single-instance guard, Tokio runtime thread, frameless `eframe` window (`408×716`) |
+| `desktop/src/server.rs` | Axum router, streaming raw upload/download, atomic `.part` writes, WebSocket event bus, embedded PWA |
+| `desktop/src/state.rs` | Shared `AppState`, quarantine inbox (`auto_accept`), transfer telemetry, outgoing payload queue, mission log |
+| `desktop/src/config.rs` | Atomic `config.json` + `.bak` recovery, legacy `SendMe` → `OrbitalDrop` config/folder migration |
+| `desktop/src/single_instance.rs` | Windows named mutex (`Local\KSMxTech_OrbitalDrop_SingleInstance`) + wake event to restore tray window |
+| `desktop/src/firewall.rs` | Inbound/outbound TCP `54321` status inspection (including Windows Firewall `Block`-rule detection) |
+| `desktop/src/hotspot.rs` | Windows Mobile Hotspot orchestration fallback when LAN AP isolation blocks peer-to-peer Wi-Fi |
+| `desktop/src/orbital_cloud.rs` | 64-bit polar particle-cloud encoder/decoder with **CRC-12** verification across 6 cosmic palettes |
+| `desktop/src/galaxy_qr.rs` | High-contrast starlight-plate QR generator with 6 spiral-nebula themes (verified with `rqrr`) |
+| `desktop/src/orbital_icons.rs` | Convex-safe procedural vector icon renderer (zero external icon fonts) |
+| `desktop/src/ui.rs` | Full Windows `Retrieve`, `Transit`, `Control`, and `Orbital Cloud / QR` UI & animations |
+| `desktop/assets/` | Embedded PWA (`index.html`, `manifest.json`, `sw.js`), tray/app icons (`.ico`, `.png`, `.rgba`), fonts |
+| `android/lib/` | Flutter MVVM app (`data/`, `domain/`, `ui/core/`, `ui/features/home/`) |
+| `android/android/.../OrbitalCloudScanActivity.kt` | Native CameraX analyzer decoding 32-star dual polar rings with 2-frame CRC-12 lock |
+| `android/android/.../FastDocumentFile.kt` | High-throughput SAF folder/document helper for batch Android uploads |
+| `android/test/` | Widget tests for pairing, layout, mission controls, and theme invariants |
 
 ## 2. Deterministic Connectivity & Discovery
 
 1. **Always-on host binding** — `bind_with_retry(port, 8, 250)` binds `0.0.0.0:54321` with short retries so relaunches after close/restart do not fail transiently on `AddrInUse`.
-2. **USB ADB bridge** — Windows detects connected debug phones and establishes `adb reverse tcp:54321 tcp:54321`, exposing the PC host at `127.0.0.1:54321` on the phone regardless of Wi-Fi AP isolation or VPN routing.
-3. **Unicast TCP subnet sweep** — When Wi-Fi is used without a QR scan, the Android client sweeps the active `/24` subnet directly over TCP `54321` (bypassing dropped UDP multicast `224.0.0.167` packets).
-4. **Windows Hotspot fallback** — Built-in control tile to spin up a direct PC hotspot when router AP isolation separates wireless clients.
+2. **Unicast TCP subnet sweep** — When Wi-Fi is used without a QR scan, the Android client sweeps the active `/24` subnet directly over TCP `54321` (bypassing dropped UDP multicast `224.0.0.167` packets).
+3. **Windows Hotspot fallback** — Built-in control tile to spin up a direct PC hotspot when router AP isolation separates wireless clients.
+4. **Optional developer USB loopback** — When debugging an Android device over USB, Windows can auto-configure `adb reverse tcp:54321 tcp:54321`, exposing the host at `127.0.0.1:54321` on that device. End users do not need USB debugging enabled.
 
 ## 3. HTTP & WebSocket API (`sendme/1` compatible)
 
@@ -91,11 +91,11 @@ flowchart LR
 
 ## 4. Optical Pairing Protocols
 
-- **Orbital Cloud (`src/orbital_cloud.rs` ↔ `OrbitalCloudScanActivity.kt`)**:
+- **Orbital Cloud (`desktop/src/orbital_cloud.rs` ↔ `OrbitalCloudScanActivity.kt`)**:
   - Packs the host IPv4 address + 6-digit pairing PIN + **CRC-12** into 64 bits across two polar rings (`RING_A_FRAC = 0.49`, `RING_B_FRAC = 0.67`).
   - CameraX requires **2 consecutive CRC-12-valid matching frames** before locking and handing `(ip, pin)` to Flutter.
   - Unit tests verify flipping **any single bit across all 64 bits** is rejected, and decoding succeeds across all 6 cosmic palettes and rotations.
-- **Galaxy QR (`src/galaxy_qr.rs` ↔ `mobile_scanner`)**:
+- **Galaxy QR (`desktop/src/galaxy_qr.rs` ↔ `mobile_scanner`)**:
   - Encodes the pairing URL on a high-contrast starlight plate framed inside procedurally generated spiral-nebula arms, verified offline using the `rqrr` QR decoder across 6 palettes and multiple resolutions (`384px`, `512px`).
 
 ## 5. Mission Visualization & Category Mapping
@@ -113,4 +113,4 @@ flowchart LR
 
 ## 6. Security Scope & Threat Model
 
-OrbitalDrop is engineered for **trusted local networks and direct USB cables** (LAN HTTP + bearer-token authentication + 6-digit pairing PIN / QR secret). Traffic is **not** wrapped in public-CA TLS because self-signed certificates break frictionless PWA/local-IP access without manual trust installation. Do not expose TCP port `54321` to the public internet.
+OrbitalDrop is engineered for **trusted local networks** (LAN HTTP + bearer-token authentication + 6-digit pairing PIN / QR secret). Traffic is **not** wrapped in public-CA TLS because self-signed certificates break frictionless PWA/local-IP access without manual trust installation. Do not expose TCP port `54321` to the public internet.

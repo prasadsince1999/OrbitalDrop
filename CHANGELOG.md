@@ -2,6 +2,25 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v24 — Clean Monorepo (`desktop/` & `android/`), Live Demo GIFs, Row Clipping Fix & MIT License (2026-12-22)
+
+### Changed
+- **Monorepo reorganization**: Moved Windows Rust host (`Cargo.toml`, `Cargo.lock`, `build.rs`, `src/`, `assets/`) into **`desktop/`** and renamed **`android_app/` → `android/`** via `git mv`. Updated `.gitignore`, `README.md`, `docs/ARCHITECTURE.md`, `docs/ROBUSTNESS_AUDIT.md`, and `android/README.md`.
+- **Live animated README demos & presentation polish**:
+  - Captured real live `PrintWindow` sequences from the running Windows app (`ORBITAL-9` launch/fairing separation/payload deploy/retro-burn → `docs/assets/demo-launch.gif`, `1.28 MB`; `ORBITAL-RX` umbilical jettison/plasma entry/chute descent/ocean splashdown → `docs/assets/demo-retrieve.gif`, `1.41 MB`) and placed them at the top of `README.md`.
+  - Refreshed `docs/assets/windows-retrieve.png` and `docs/assets/windows-transit.png` from `v24`.
+  - Removed `USB ADB` from the `README.md` hero tagline and GitHub repository description (focusing on Wi-Fi, Hotspot, and browser PWA; USB loopback remains documented strictly as an optional developer debug detail in `docs/ARCHITECTURE.md`).
+  - Added actual **MIT `LICENSE`** (noting bundled fonts use SIL OFL 1.1) and welcoming **`CONTRIBUTING.md`** including the multi-transport roadmap (BLE discovery beacon → Wi-Fi handoff, opt-in E2EE internet relay).
+
+### Fixed
+- **Windows row text overlapping action buttons (`desktop/src/ui.rs`)**: Replaced unbounded `ui.vertical()` inside `ui.horizontal()` on **`Retrieve` pending/saved rows**, **`Transit` staged rows**, and **`MISSION HISTORY` rows** with explicit pixel-bounded `allocate_ui_with_layout`, intersected clip rects (`ui.clip_rect().intersect(ui.max_rect())`), `egui::Label::truncate()`, and full-text hover tooltips. Shortened pending subtitle `AWAITING OK` → `PENDING` (`action_w = 76.0`) so neither title nor subtitle ellipsizes awkwardly or overlaps `OPEN` / folder / `OK` / `DROP` at any shell width.
+
+### Verified
+- Rust (`v24`): `cd desktop && cargo test` **31/31 passed** before the 2-line `PENDING` / `76.0` layout polish; final `cargo build --release` **0 warnings**, deployed `orbitaldrop.exe` **`9,108,480` bytes**.
+- Live visual QC: Inspected `launch_sheet2.png`, `retrieve_sheet.png`, `r_000.png` (`PENDING`), `r_048.png` (`OPEN` + folder icon, zero overlap), and `gif_qc.png` palette decode.
+
+---
+
 ## v23 — Staged Text/Paste, Dynamic `Drop All` / `Clear`, Unified `RETRIEVE` & Zero-Overlap Ticker (2026-12-22)
 
 ### Changed

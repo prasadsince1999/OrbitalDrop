@@ -1,21 +1,22 @@
 # Rust / Cargo build outputs
+/desktop/target/
 /target/
 **/*.rs.bk
 
 # Flutter / Dart / Android build outputs
-/android_app/build/
-/android_app/.dart_tool/
-/android_app/.packages
-/android_app/.flutter-plugins
-/android_app/.flutter-plugins-dependencies
-/android_app/pubspec.lock
-/android_app/android/.gradle/
-/android_app/android/.kotlin/
-/android_app/android/local.properties
-/android_app/android/app/debug/
-/android_app/android/app/profile/
-/android_app/android/app/release/
-/android_app/android/key.properties
+/android/build/
+/android/.dart_tool/
+/android/.packages
+/android/.flutter-plugins
+/android/.flutter-plugins-dependencies
+/android/pubspec.lock
+/android/android/.gradle/
+/android/android/.kotlin/
+/android/android/local.properties
+/android/android/app/debug/
+/android/android/app/profile/
+/android/android/app/release/
+/android/android/key.properties
 *.apk
 *.aab
 *.keystore
