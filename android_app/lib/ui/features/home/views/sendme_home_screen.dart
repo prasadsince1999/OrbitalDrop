@@ -268,7 +268,7 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
         final vm = widget.viewModel;
         _syncIpFromDiscovery(vm);
         final pal = SendMePalette.of(context);
-        final incomingCount = vm.snapshot?.offeredFiles.length ?? 0;
+        final incomingCount = vm.pendingOfferedFiles.length;
         final toastText = vm.errorMessage ?? vm.statusMessage;
         final toastIsError = vm.errorMessage != null;
 
@@ -281,56 +281,26 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                 children: [
                   _buildHeader(vm, pal),
                   Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child:
-                              vm.phase == ConnectionPhase.initializing ||
-                                  vm.phase == ConnectionPhase.connecting
-                              ? Center(
-                                  child: CircularProgressIndicator(
-                                    color: pal.cyan,
-                                  ),
-                                )
-                              : Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    4,
-                                    12,
-                                    8,
-                                  ),
-                                  child: switch (vm.currentTab) {
-                                    HomeTab.send => _buildTransitTab(vm, pal),
-                                    HomeTab.receive => _buildRetrieveTab(
-                                      vm,
-                                      pal,
-                                    ),
-                                    HomeTab.settings => _buildControlTab(
-                                      context,
-                                      vm,
-                                      pal,
-                                    ),
-                                  },
-                                ),
-                        ),
-                        // Non-layout-shifting floating overlay toast at top (never covers stage strip or CTA!)
-                        if (toastText != null && toastText.isNotEmpty)
-                          Positioned(
-                            left: 16,
-                            right: 16,
-                            top: 6,
-                            child: Center(
-                              child: OrbitalFloatingToast(
-                                text: toastText,
-                                isError: toastIsError,
-                                pal: pal,
-                                onDismiss: vm.clearBanner,
+                    child:
+                        vm.phase == ConnectionPhase.initializing ||
+                            vm.phase == ConnectionPhase.connecting
+                        ? Center(
+                            child: CircularProgressIndicator(color: pal.cyan),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                            child: switch (vm.currentTab) {
+                              HomeTab.send => _buildTransitTab(vm, pal),
+                              HomeTab.receive => _buildRetrieveTab(vm, pal),
+                              HomeTab.settings => _buildControlTab(
+                                context,
+                                vm,
+                                pal,
                               ),
-                            ),
+                            },
                           ),
-                      ],
-                    ),
                   ),
+                  _buildTelemetryTicker(vm, pal, toastText, toastIsError),
                   _buildBottomDock(vm, pal, incomingCount),
                 ],
               ),
@@ -927,10 +897,15 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                               trailingIcon: OrbitalIconKind.history,
                               onTrailingIcon: () =>
                                   _showHistorySheet(context, vm, pal),
-                              actionLabel: vm.canClearRetrieveInbox
-                                  ? 'Clear'
-                                  : null,
-                              onAction: vm.clearRetrieveInbox,
+                              actionLabel: offered.isNotEmpty
+                                  ? 'Drop All'
+                                  : (vm.canClearRetrieveInbox ? 'Clear' : null),
+                              actionColor: offered.isNotEmpty
+                                  ? pal.error
+                                  : pal.orange,
+                              onAction: offered.isNotEmpty
+                                  ? vm.dropAllOffered
+                                  : vm.clearRetrieveInbox,
                               badgeText: badgeText,
                               badgeColor: badgeColor,
                             ),
@@ -1065,6 +1040,10 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                               actionLabel: 'SAVE',
                                               onAction: () =>
                                                   vm.downloadFromPc(offered[i]),
+                                              onRemove: () =>
+                                                  vm.dismissOfferedFile(
+                                                    offered[i].id,
+                                                  ),
                                             ),
                                           ),
                                         for (final dl in downloads)
@@ -1122,14 +1101,7 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                                   ClipboardData(text: m.text),
                                                 );
                                                 if (!mounted) return;
-                                                ScaffoldMessenger.of(context)
-                                                    .showSnackBar(
-                                                      const SnackBar(
-                                                        content: Text(
-                                                          'Note copied',
-                                                        ),
-                                                      ),
-                                                    );
+                                                vm.showNotice('Note copied');
                                               },
                                             ),
                                           ),
@@ -1612,11 +1584,9 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                   );
                                   final txt = data?.text ?? '';
                                   if (txt.isEmpty) {
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Clipboard is empty'),
-                                      ),
+                                    vm.showNotice(
+                                      'Clipboard is empty',
+                                      isError: true,
                                     );
                                     return;
                                   }
@@ -1738,6 +1708,88 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// Permanent fixed-height aerospace status/notification strip above the dock (zero overlap, zero layout jump!).
+  Widget _buildTelemetryTicker(
+    SendMeViewModel vm,
+    SendMePalette pal,
+    String? toastText,
+    bool toastIsError,
+  ) {
+    final hasToast = toastText != null && toastText.isNotEmpty;
+    final fg = hasToast
+        ? (toastIsError ? pal.error : pal.cyan)
+        : (vm.phase == ConnectionPhase.connected
+              ? pal.success
+              : (vm.phase == ConnectionPhase.offline ? pal.error : pal.muted));
+    final bg = hasToast
+        ? (toastIsError
+              ? pal.errorContainer.withValues(alpha: 0.96)
+              : const Color(0xFF0B1829))
+        : const Color(0xFF070A10);
+    final borderCol = hasToast
+        ? fg.withValues(alpha: 0.65)
+        : pal.border.withValues(alpha: 0.85);
+    final idleLabel = switch (vm.phase) {
+      ConnectionPhase.connected =>
+        vm.creds?.isUsbBridge == true
+            ? 'LINK NOMINAL • USB BRIDGE'
+            : 'LINK NOMINAL • ${vm.creds?.ip ?? "LAN"}:${vm.creds?.port ?? 54321}',
+      ConnectionPhase.connecting => 'SYNCING UPLINK...',
+      ConnectionPhase.offline => 'UPLINK OFFLINE • AUTO-RETRY ARMED',
+      ConnectionPhase.unpaired => 'NO NODE PAIRED • OPEN CONTROL TO LINK',
+      ConnectionPhase.initializing => 'BOOTING TELEMETRY...',
+    };
+
+    return Container(
+      height: 26,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: borderCol),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 5.5,
+            height: 5.5,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: fg),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              hasToast ? toastText : idleLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: 8.6,
+                fontWeight: hasToast ? FontWeight.w600 : FontWeight.w500,
+                color: fg,
+              ),
+            ),
+          ),
+          if (hasToast) ...[
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: vm.clearBanner,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: OrbitalGlyph(
+                  kind: OrbitalIconKind.close,
+                  size: 11.5,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -766,21 +766,22 @@ void main() {
       await tester.tap(find.text('RETRIEVE'));
       await tester.pumpAndSettle();
 
-      // Incoming PC note and file both appear inside Orbital Inbox, with Clear chip visible
+      // Incoming PC note and file both appear inside Orbital Inbox, with dynamic Drop All chip while offered
       expect(find.text('drop_me.pdf'), findsOneWidget);
       expect(find.text('https://orbital.example'), findsOneWidget);
       expect(find.text('COPY'), findsOneWidget);
-      expect(find.text('Clear'), findsOneWidget);
+      expect(find.text('Drop All'), findsOneWidget);
 
       // Default autoReceive is OFF so first-time users see incoming approval + landing sequence
       expect(vm.autoReceive, isFalse);
 
-      // Download transitions row smoothly, plays ONE 5.8s descent, records History, and parks at BAY
+      // Download transitions row smoothly, plays ONE 5.8s descent, records History, flips Drop All -> Clear, and parks at BAY
       await vm.downloadFromPc(api.offered.first);
       await tester.pump();
       expect(find.text('drop_me.pdf'), findsOneWidget);
       expect(find.text('1 SAVED'), findsOneWidget);
       expect(find.text('SYNC DROP'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
       expect(vm.isDescentPulsing, isTrue);
       await tester.pump(const Duration(seconds: 6));
       expect(vm.isDescentPulsing, isFalse);

@@ -771,55 +771,103 @@ impl eframe::App for SendMeApp {
                 });
             });
 
-        // 2. Minimalist Footer
+        // 2. Minimalist Footer / Clean Non-Overlapping Status Notification Slot (zero overlap, zero shift!)
+        let footer_toast = if !self.status_banner.is_empty() {
+            Some((self.status_banner.clone(), self.status_is_error))
+        } else {
+            None
+        };
+        let footer_fill = match &footer_toast {
+            Some((_, true)) => Color32::from_rgb(44, 15, 19),
+            Some((_, false)) => Color32::from_rgb(10, 24, 38),
+            None => pal.bar,
+        };
+        let footer_stroke = match &footer_toast {
+            Some((_, true)) => Stroke::new(1.0_f32, pal.error),
+            Some((_, false)) => Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(56, 189, 248, 160)),
+            None => Stroke::new(1.0_f32, pal.border),
+        };
         egui::TopBottomPanel::bottom("od_footer")
             .show_separator_line(false)
             .frame(
                 egui::Frame::new()
-                    .fill(pal.bar)
+                    .fill(footer_fill)
                     .inner_margin(egui::Margin::symmetric(12, 7))
-                    .stroke(Stroke::new(1.0_f32, pal.border)),
+                    .stroke(footer_stroke),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("Orbital Drop Bay")
-                            .monospace()
-                            .size(9.5)
-                            .color(pal.muted),
-                    );
-                    if small_link_button(ui, pal.text, "Open").clicked() {
-                        open_folder_in_explorer(&cfg_snapshot.downloads_dir);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (sig_color, sig_text) = if server_err.is_some() {
-                            (pal.error, "PORT BUSY".to_string())
-                        } else if !server_ok {
-                            (pal.muted, "STARTING".to_string())
-                        } else if ws_count > 0 {
-                            (pal.green, format!("{lan_ip}:{} • {ws_count} LIVE", cfg_snapshot.port))
-                        } else if usb_ok {
-                            (pal.cyan, format!("{lan_ip}:{} • USB", cfg_snapshot.port))
-                        } else {
-                            (pal.cyan, format!("{lan_ip}:{} • TCP", cfg_snapshot.port))
-                        };
-                        let resp = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&sig_text)
-                                    .monospace()
-                                    .size(9.5)
-                                    .strong()
-                                    .color(sig_color),
-                            )
-                            .sense(Sense::click()),
+                if let Some((msg, is_err)) = footer_toast {
+                    let fg = if is_err { pal.error } else { pal.cyan };
+                    let mut dismiss = false;
+                    ui.horizontal(|ui| {
+                        let (dr, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                        ui.painter().circle_filled(dr.center(), 3.0, fg);
+                        ui.label(
+                            egui::RichText::new(truncate_label(&msg, 42))
+                                .monospace()
+                                .size(9.2)
+                                .strong()
+                                .color(fg),
                         );
-                        if resp.on_hover_text("Click to copy URL").clicked() {
-                            let url = self.state.base_url();
-                            ctx.copy_text(url.clone());
-                            self.set_banner(format!("Copied {url}"), false);
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new("×").size(12.0).color(fg),
+                                    )
+                                    .sense(Sense::click()),
+                                )
+                                .clicked()
+                            {
+                                dismiss = true;
+                            }
+                        });
                     });
-                });
+                    if dismiss {
+                        self.status_banner.clear();
+                        self.status_banner_at = None;
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("Orbital Drop Bay")
+                                .monospace()
+                                .size(9.5)
+                                .color(pal.muted),
+                        );
+                        if small_link_button(ui, pal.text, "Open").clicked() {
+                            open_folder_in_explorer(&cfg_snapshot.downloads_dir);
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (sig_color, sig_text) = if server_err.is_some() {
+                                (pal.error, "PORT BUSY".to_string())
+                            } else if !server_ok {
+                                (pal.muted, "STARTING".to_string())
+                            } else if ws_count > 0 {
+                                (pal.green, format!("{lan_ip}:{} • {ws_count} LIVE", cfg_snapshot.port))
+                            } else if usb_ok {
+                                (pal.cyan, format!("{lan_ip}:{} • USB", cfg_snapshot.port))
+                            } else {
+                                (pal.cyan, format!("{lan_ip}:{} • TCP", cfg_snapshot.port))
+                            };
+                            let resp = ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&sig_text)
+                                        .monospace()
+                                        .size(9.5)
+                                        .strong()
+                                        .color(sig_color),
+                                )
+                                .sense(Sense::click()),
+                            );
+                            if resp.on_hover_text("Click to copy URL").clicked() {
+                                let url = self.state.base_url();
+                                ctx.copy_text(url.clone());
+                                self.set_banner(format!("Copied {url}"), false);
+                            }
+                        });
+                    });
+                }
             });
 
         // 3. Central 3-Way Tab Deck + Content
@@ -972,58 +1020,6 @@ impl eframe::App for SendMeApp {
                     ));
                 }
             });
-
-        // Non-layout-shifting floating toast pill (never pushes tabs or bays down!)
-        if !self.status_banner.is_empty() {
-            let msg = self.status_banner.clone();
-            let is_err = self.status_is_error;
-            let fg = if is_err { pal.error } else { pal.cyan };
-            let bg = if is_err {
-                Color32::from_rgba_unmultiplied(48, 16, 18, 244)
-            } else {
-                Color32::from_rgba_unmultiplied(11, 22, 38, 244)
-            };
-            let mut dismiss = false;
-            egui::Area::new(egui::Id::new("od_floating_toast"))
-                .order(egui::Order::Foreground)
-                .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 52.0))
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(bg)
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 145),
-                        ))
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(egui::Margin::symmetric(10, 5))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                ui.label(
-                                    egui::RichText::new(truncate_label(&msg, 38))
-                                        .monospace()
-                                        .size(9.0)
-                                        .color(fg),
-                                );
-                                if ui
-                                    .add(
-                                        egui::Label::new(
-                                            egui::RichText::new("×").size(11.0).color(fg),
-                                        )
-                                        .sense(Sense::click()),
-                                    )
-                                    .clicked()
-                                {
-                                    dismiss = true;
-                                }
-                            });
-                        });
-                });
-            if dismiss {
-                self.status_banner.clear();
-                self.status_banner_at = None;
-            }
-        }
     }
 }
 
@@ -1333,7 +1329,7 @@ impl SendMeApp {
                                 let send = ui
                                     .add(
                                         egui::Button::new(
-                                            egui::RichText::new("Send")
+                                            egui::RichText::new("Stage")
                                                 .monospace()
                                                 .size(9.5)
                                                 .strong()
@@ -1347,11 +1343,13 @@ impl SendMeApp {
                                 if enter || send {
                                     let txt = self.note_draft.trim().to_string();
                                     if !txt.is_empty() {
-                                        self.state.add_text("PC", txt);
+                                        if self.state.add_staged_text(txt) {
+                                            self.set_banner("Staged note into fairing", false);
+                                        } else {
+                                            self.set_banner("Note already staged", false);
+                                        }
                                         self.note_draft.clear();
                                         self.show_text_composer = false;
-                                        self.launch_pulse_at = Some(Instant::now());
-                                        self.set_banner("Note transmitted to phone", false);
                                     }
                                 }
                             });
@@ -1414,9 +1412,11 @@ impl SendMeApp {
                                         );
                                     }
                                     ClipboardPayload::Text(txt) => {
-                                        self.state.add_text("PC", txt);
-                                        self.launch_pulse_at = Some(Instant::now());
-                                        self.set_banner("Clipboard text sent to phone", false);
+                                        if self.state.add_staged_text(txt) {
+                                            self.set_banner("Pasted text into fairing", false);
+                                        } else {
+                                            self.set_banner("Clipboard text already staged", false);
+                                        }
                                     }
                                     ClipboardPayload::Empty => {
                                         self.set_banner("Clipboard is empty", true);
@@ -1694,28 +1694,45 @@ impl SendMeApp {
                                         ("0 READY".to_string(), pal.muted)
                                     };
                                     orbital_status_pill(ui, &badge_txt, badge_col);
-                                    if (!recv.is_empty() || !msgs.is_empty())
-                                        && ctrl_chip_btn_accent(
+                                    if pend_n > 0 {
+                                        if ctrl_chip_btn_accent(
+                                            ui,
+                                            pal,
+                                            "Drop All",
+                                            pal.error,
+                                            pal.error,
+                                        )
+                                        .on_hover_text("Discard all pending payloads")
+                                        .clicked()
+                                        {
+                                            let n = self.state.reject_all_pending();
+                                            self.set_banner(
+                                                if n == 1 {
+                                                    "Dropped 1 pending payload".to_string()
+                                                } else {
+                                                    format!("Dropped {n} pending payloads")
+                                                },
+                                                false,
+                                            );
+                                        }
+                                    } else if !recv.is_empty() || !msgs.is_empty() {
+                                        if ctrl_chip_btn_accent(
                                             ui,
                                             pal,
                                             "Clear",
                                             pal.orange,
                                             pal.orange,
                                         )
-                                        .on_hover_text("Archive saved items to History (keeps files & pending)")
+                                        .on_hover_text("Archive saved items to History (keeps files)")
                                         .clicked()
-                                    {
-                                        let n = self.state.archive_completed_inbox();
-                                        if n > 0 {
-                                            self.set_banner(
-                                                "Archived to History (files kept)",
-                                                false,
-                                            );
-                                        } else {
-                                            self.set_banner(
-                                                "Accept or DROP pending files first",
-                                                false,
-                                            );
+                                        {
+                                            let n = self.state.archive_completed_inbox();
+                                            if n > 0 {
+                                                self.set_banner(
+                                                    "Archived to History (files kept)",
+                                                    false,
+                                                );
+                                            }
                                         }
                                     }
                                     let (hr, hresp) =
@@ -1941,7 +1958,7 @@ impl SendMeApp {
                                                         ui.label(
                                                             egui::RichText::new(truncate_label(
                                                                 &r.name,
-                                                                if r.pending_approval { 15 } else { 22 },
+                                                                15,
                                                             ))
                                                             .size(10.0)
                                                             .strong()
@@ -2180,12 +2197,12 @@ impl SendMeApp {
                                 });
                             });
 
-                        // Primary CTA: vibrant orange ONLY when pending payloads need ACCEPT; calm cyan when saved; calm slate when idle!
+                        // Primary CTA: vibrant orange ONLY when pending payloads await retrieval; calm cyan when saved; calm slate when idle!
                         let pending_count = recv.iter().filter(|r| r.pending_approval).count();
                         let (cta_lbl, cta_icon, cta_mode) = if pending_count == 1 {
-                            ("ACCEPT 1 PAYLOAD".to_string(), OrbitalIcon::Check, 2u8)
+                            ("RETRIEVE 1 PAYLOAD".to_string(), OrbitalIcon::Download, 2u8)
                         } else if pending_count > 1 {
-                            (format!("ACCEPT {pending_count} PAYLOADS"), OrbitalIcon::Check, 2u8)
+                            (format!("RETRIEVE {pending_count} PAYLOADS"), OrbitalIcon::Download, 2u8)
                         } else if !recv.is_empty() {
                             ("OPEN DROP BAY".to_string(), OrbitalIcon::Folder, 1u8)
                         } else {
@@ -2272,9 +2289,9 @@ impl SendMeApp {
                                     self.retrieve_pulse_at = Some(Instant::now());
                                     self.set_banner(
                                         if accepted.len() == 1 {
-                                            format!("Accepted {}", accepted[0])
+                                            format!("Retrieved {}", accepted[0])
                                         } else {
-                                            format!("Accepted {} payloads", accepted.len())
+                                            format!("Retrieved {} payloads", accepted.len())
                                         },
                                         false,
                                     );

@@ -2,6 +2,30 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v23 — Staged Text/Paste, Dynamic `Drop All` / `Clear`, Unified `RETRIEVE` & Zero-Overlap Ticker (2026-12-22)
+
+### Changed
+- **Stage `TEXT` & `PASTE` inside `PAYLOAD STAGING` (`src/state.rs`, `src/ui.rs`)**:
+  - Added `SharedFile.text_content` (`Option<String>`, `#[serde(skip_serializing)]`), `add_staged_text()`, and text dispatch inside `dispatch_staged_files()`.
+  - Windows `PASTE` (clipboard text) and the `TEXT` composer (**`Send`** → **`Stage`**) now stage notes inside `PAYLOAD STAGING` and arm **`LAUNCH 1 PAYLOAD`** instead of launching/sending immediately — matching Android 1:1.
+- **Unified `RETRIEVE N PAYLOADS` wording & dynamic `Drop All` / `Clear` chip (`src/state.rs`, `src/ui.rs`, `orbital_components.dart`, `sendme_view_model.dart`, `sendme_home_screen.dart`)**:
+  - Restored Windows' pending CTA from `ACCEPT N PAYLOADS` back to **`RETRIEVE N PAYLOADS`** (matching pre-`v21` & Android).
+  - Made the `ORBITAL INBOX` header chip dynamic on both apps: red **`Drop All`** while pending payloads exist (`reject_all_pending()` deletes staged files safely on Windows; `dropAllOffered()` dismisses all offered rows on Android), flipping automatically to orange **`Clear`** once only saved rows/notes remain.
+  - Added individual `×` drop action on Android offered rows and fixed the bottom dock badge to count `vm.pendingOfferedFiles.length` instead of raw `offeredFiles.length`.
+- **Zero-overlap notification slots on both platforms (`src/ui.rs`, `sendme_view_model.dart`, `sendme_home_screen.dart`)**:
+  - Windows: removed the floating top overlay toast; status/error notifications now swap cleanly inside the fixed-height footer bar (`od_footer`) with tinted border + dot + `×` dismiss.
+  - Android: removed the overlapping top toast (which previously blocked `TERRA-1` and `PAYLOAD STAGING`) and raw `SnackBar` popups; added a permanent fixed `26px` aerospace telemetry/notification ticker directly above the bottom dock (`LINK NOMINAL` when idle, cyan/red toast + `×` with `2.6s`/`3.2s` auto-expire when active).
+
+### Fixed
+- Tightened Windows `Retrieve` filename truncation (`22` → `15` chars) so saved rows with both **`OPEN`** and folder reveal buttons never brush text against `OPEN`.
+
+### Verified
+- Rust (`v23`): `cargo test` **31/31 passed** (incl. `staged_text_waits_for_dispatch_and_reject_all_drops_only_pending`), `cargo build --release` **0 warnings**, deployed `orbitaldrop.exe` **`9,103,872` bytes**.
+- Android (`v23`): `flutter analyze` **0 issues**, `flutter test` **9/9 passed** (updated to assert `Drop All` → `Clear` transition), `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`), `app-release.apk` **`65.6 MB`**, installed via `adb install -r` with `adb reverse tcp:54321 tcp:54321`.
+- Visual check: Windows `Transit`, `Retrieve` (`Drop All` + `RETRIEVE 3 PAYLOADS`), post-retrieve footer toast (`● Retrieved 3 payloads ×` + `Clear` + `3 SAVED` + `OPEN DROP BAY` + `BLACKOUT`), and Android `TRANSIT` / `RETRIEVE` (`● LINK NOMINAL • USB BRIDGE` ticker above dock) verified live.
+
+---
+
 ## v22 — Launch-Only Inactive/Active CTAs, History Parity & Direct File Open (2026-12-21)
 
 ### Changed

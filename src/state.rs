@@ -36,6 +36,8 @@ pub struct SharedFile {
     pub size: u64,
     #[serde(skip_serializing)]
     pub path: PathBuf,
+    #[serde(skip_serializing)]
+    pub text_content: Option<String>,
     pub added_at: String,
 }
 
@@ -356,6 +358,7 @@ impl AppState {
                     name,
                     size: meta.len(),
                     path,
+                    text_content: None,
                     added_at: Local::now().format("%H:%M:%S").to_string(),
                 });
                 added += 1;
@@ -365,6 +368,38 @@ impl AppState {
             self.trigger_repaint();
         }
         added
+    }
+
+    /// Stages a text note or URL inside `PAYLOAD STAGING` without transmitting until `LAUNCH`.
+    pub fn add_staged_text(&self, raw_text: String) -> bool {
+        let trimmed = raw_text.trim().to_string();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let preview_chars: String = trimmed.chars().take(26).collect();
+        let preview = if trimmed.chars().count() > 26 {
+            format!("Note: {preview_chars}...")
+        } else {
+            format!("Note: {preview_chars}")
+        };
+        if let Ok(mut list) = self.staged_files.write() {
+            if list
+                .iter()
+                .any(|f| f.text_content.as_deref() == Some(trimmed.as_str()))
+            {
+                return false;
+            }
+            list.push(SharedFile {
+                id: uuid::Uuid::new_v4().to_string(),
+                name: preview,
+                size: trimmed.len() as u64,
+                path: PathBuf::new(),
+                text_content: Some(trimmed),
+                added_at: Local::now().format("%H:%M:%S").to_string(),
+            });
+        }
+        self.trigger_repaint();
+        true
     }
 
     pub fn remove_staged_file(&self, id: &str) {
@@ -381,7 +416,7 @@ impl AppState {
         self.trigger_repaint();
     }
 
-    /// Moves staged files into `offered_files` and pushes them to connected phone WebSocket clients.
+    /// Moves staged files into `offered_files`, transmits staged text notes, and notifies phone clients.
     pub fn dispatch_staged_files(&self) -> (usize, usize) {
         let staged: Vec<SharedFile> = {
             let mut lock = self.staged_files.write().expect("staged lock");
@@ -390,10 +425,15 @@ impl AppState {
         if staged.is_empty() {
             return (0, 0);
         }
-        let mut pushed_ids = Vec::with_capacity(staged.len());
+        let mut pushed_ids = Vec::new();
+        let mut text_notes = Vec::new();
         {
             let mut offered = self.offered_files.write().expect("offered lock");
             for f in staged {
+                if let Some(txt) = f.text_content {
+                    text_notes.push((f.id, txt));
+                    continue;
+                }
                 pushed_ids.push(f.id.clone());
                 if let Some(pos) = offered.iter().position(|o| o.path == f.path) {
                     offered[pos] = f;
@@ -402,12 +442,33 @@ impl AppState {
                 }
             }
         }
-        let count = pushed_ids.len();
+        let note_count = text_notes.len();
+        let peer = self
+            .config
+            .read()
+            .ok()
+            .and_then(|c| c.paired_device_labels.first().cloned())
+            .unwrap_or_else(|| "PEER".to_string());
+        for (id, txt) in text_notes {
+            let preview: String = txt.chars().take(40).collect();
+            let size = txt.len() as u64;
+            self.add_text("PC", txt);
+            self.push_history(HistoryEntry {
+                id,
+                direction: "tx".to_string(),
+                name: format!("Note: {preview}"),
+                size,
+                peer: peer.clone(),
+                saved_path: None,
+                at: Local::now().format("%H:%M:%S").to_string(),
+            });
+        }
+        let count = pushed_ids.len() + note_count;
         let clients = self.ws_clients.load(Ordering::Relaxed);
         self.record_sent_pulse();
-        self.log(format!("Sending {count} file(s) to target"));
+        self.log(format!("Launched {count} payload(s) to target"));
         self.notify_change();
-        if clients > 0 {
+        if clients > 0 && !pushed_ids.is_empty() {
             let _ = self.ws_tx.send(ServerEvent::PushFiles {
                 file_ids: pushed_ids,
             });
@@ -441,6 +502,7 @@ impl AppState {
                     name,
                     size: meta.len(),
                     path,
+                    text_content: None,
                     added_at: Local::now().format("%H:%M:%S").to_string(),
                 });
                 added_ids.push(id);
@@ -854,6 +916,31 @@ impl AppState {
         self.notify_change();
     }
 
+    /// Declines and removes every pending payload from staging (never touches saved Drop Bay files).
+    pub fn reject_all_pending(&self) -> usize {
+        let mut paths = Vec::new();
+        if let Ok(mut recv) = self.received_files.write() {
+            let mut keep = Vec::with_capacity(recv.len());
+            for item in recv.drain(..) {
+                if item.pending_approval {
+                    paths.push(PathBuf::from(item.saved_path));
+                } else {
+                    keep.push(item);
+                }
+            }
+            *recv = keep;
+        }
+        let dropped = paths.len();
+        for p in paths {
+            let _ = std::fs::remove_file(p);
+        }
+        if dropped > 0 {
+            self.log(format!("Dropped {dropped} pending payload(s)"));
+            self.notify_change();
+        }
+        dropped
+    }
+
     pub fn upsert_transfer(&self, tp: TransferProgress) {
         if let Ok(mut map) = self.active_transfers.write() {
             map.insert(tp.id.clone(), tp.clone());
@@ -1049,6 +1136,60 @@ mod tests {
         state.clear_history();
         assert!(state.history.read().unwrap().is_empty());
         assert!(saved_file.exists(), "clearing history must never delete files");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn staged_text_waits_for_dispatch_and_reject_all_drops_only_pending() {
+        let root = std::env::temp_dir().join(format!("od_st_{}", uuid::Uuid::new_v4()));
+        let state = mk_state(&root);
+        let staged_file = root.join("staging").join("drop_me.png");
+        let saved_file = root.join("downloads").join("keep.png");
+        std::fs::create_dir_all(root.join("staging")).unwrap();
+        std::fs::write(&staged_file, b"tmp").unwrap();
+        std::fs::write(&saved_file, b"keep").unwrap();
+
+        assert!(state.add_staged_text("https://orbitaldrop.local".into()));
+        assert!(!state.add_staged_text("https://orbitaldrop.local".into()));
+        assert_eq!(state.staged_files.read().unwrap().len(), 1);
+        assert!(state.messages.read().unwrap().is_empty(), "must not transmit before LAUNCH");
+
+        let (count, _) = state.dispatch_staged_files();
+        assert_eq!(count, 1);
+        assert!(state.staged_files.read().unwrap().is_empty());
+        assert!(state.offered_files.read().unwrap().is_empty(), "notes must not enter file offers");
+        assert_eq!(state.messages.read().unwrap().len(), 1);
+        assert_eq!(state.history.read().unwrap().len(), 1);
+
+        {
+            let mut recv = state.received_files.write().unwrap();
+            recv.push(ReceivedFile {
+                id: "pend".into(),
+                name: "drop_me.png".into(),
+                size: 3,
+                sha256: String::new(),
+                saved_path: staged_file.display().to_string(),
+                from_ip: "127.0.0.1".into(),
+                source_device: "LUNA-1".into(),
+                received_at: "12:00:00".into(),
+                pending_approval: true,
+            });
+            recv.push(ReceivedFile {
+                id: "done".into(),
+                name: "keep.png".into(),
+                size: 4,
+                sha256: String::new(),
+                saved_path: saved_file.display().to_string(),
+                from_ip: "127.0.0.1".into(),
+                source_device: "LUNA-1".into(),
+                received_at: "12:00:01".into(),
+                pending_approval: false,
+            });
+        }
+        assert_eq!(state.reject_all_pending(), 1);
+        assert!(!staged_file.exists());
+        assert!(saved_file.exists());
+        assert_eq!(state.received_files.read().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

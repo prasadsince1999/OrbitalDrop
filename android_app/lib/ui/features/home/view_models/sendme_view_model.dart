@@ -138,6 +138,34 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
       _transfers.any((t) => !t.isUpload && (t.completed || t.error != null)) ||
       visibleInboxMessages.isNotEmpty;
 
+  void dismissOfferedFile(String fileId) {
+    if (_dismissedOfferedIds.add(fileId)) {
+      _setStatusToast('Dropped pending payload');
+      notifyListeners();
+    }
+  }
+
+  void dropAllOffered() {
+    final ids = pendingOfferedFiles.map((f) => f.id).toList();
+    if (ids.isEmpty) return;
+    _dismissedOfferedIds.addAll(ids);
+    _setStatusToast(
+      ids.length == 1
+          ? 'Dropped 1 pending payload'
+          : 'Dropped ${ids.length} pending payloads',
+    );
+    notifyListeners();
+  }
+
+  void showNotice(String msg, {bool isError = false}) {
+    if (isError) {
+      _setErrorToast(msg);
+    } else {
+      _setStatusToast(msg);
+    }
+    notifyListeners();
+  }
+
   void clearRetrieveInbox() {
     var cleared = 0;
     _transfers.removeWhere((t) {
@@ -232,10 +260,22 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   void _setStatusToast(String msg) {
     _statusTimer?.cancel();
+    _errorMessage = null;
     _statusMessage = msg;
     _statusTimer = Timer(const Duration(milliseconds: 2600), () {
       if (_disposed) return;
       _statusMessage = null;
+      notifyListeners();
+    });
+  }
+
+  void _setErrorToast(String msg) {
+    _statusTimer?.cancel();
+    _statusMessage = null;
+    _errorMessage = msg;
+    _statusTimer = Timer(const Duration(milliseconds: 3200), () {
+      if (_disposed) return;
+      _errorMessage = null;
       notifyListeners();
     });
   }
@@ -618,8 +658,9 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   bool stageClipboardPayload(Map<String, dynamic>? payload) {
     if (payload == null) {
-      _errorMessage =
-          'Clipboard is empty — copy a screenshot, file, or text first.';
+      _setErrorToast(
+        'Clipboard is empty — copy a screenshot, file, or text first.',
+      );
       notifyListeners();
       return false;
     }
@@ -630,7 +671,7 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
       final size = (payload['size'] as num?)?.toInt() ?? 0;
       final uri = payload['uri']?.toString();
       if (path.isEmpty) {
-        _errorMessage = 'Could not read copied image from clipboard.';
+        _setErrorToast('Could not read copied image from clipboard.');
         notifyListeners();
         return false;
       }
@@ -655,13 +696,13 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool stageClipboardText(String? rawClipboard) {
     final clean = rawClipboard?.trim() ?? '';
     if (clean.isEmpty) {
-      _errorMessage = 'Clipboard is empty — copy text or a URL first.';
+      _setErrorToast('Clipboard is empty — copy text or a URL first.');
       notifyListeners();
       return false;
     }
     _errorMessage = null;
     stageTextSelection(clean);
-    _statusMessage = 'Pasted text into fairing';
+    _setStatusToast('Pasted text into fairing');
     notifyListeners();
     return true;
   }

@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/host-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust host" />
     <img src="https://img.shields.io/badge/client-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter client" />
     <img src="https://img.shields.io/badge/discovery-Zero--Multicast%20TCP-22C55E?style=flat-square" alt="Zero-multicast TCP" />
-    <img src="https://img.shields.io/badge/tests-30%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
+    <img src="https://img.shields.io/badge/tests-31%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>
@@ -42,15 +42,15 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 
 ## Screenshots
 
-### Windows Host (`408×716` fixed-aspect resizable tray shell, `v22` / `v21` Control)
+### Windows Host (`408×716` fixed-aspect resizable tray shell, `v23` / `v21` Control)
 
-| Retrieve (`3 READY` + orange `ACCEPT`) | Transit (inactive `LAUNCH` + History) | Control (PIN redacted + `⏻` Quit, `v21`) |
+| Retrieve (`Drop All` + `RETRIEVE 3`) | Transit (staged `TEXT`/`PASTE` + `LAUNCH`) | Control (PIN redacted + `⏻` Quit, `v21`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/windows-retrieve.png" alt="OrbitalDrop Windows Retrieve tab" width="260" /> | <img src="docs/assets/windows-transit.png" alt="OrbitalDrop Windows Transit tab" width="260" /> | <img src="docs/assets/windows-control.png" alt="OrbitalDrop Windows Control tab" width="260" /> |
 
-### Android Companion (`Flutter` + `CameraX`, `v22` / `v18.3` Control)
+### Android Companion (`Flutter` + `CameraX`, `v23` / `v18.3` Control)
 
-| Retrieve (calm `SYNC DROP` + History) | Transit (inactive `LAUNCH` + History) | Control (LAN / QR / rules, `v18.3`) |
+| Retrieve (telemetry ticker + `SYNC DROP`) | Transit (telemetry ticker + `LAUNCH`) | Control (LAN / QR / rules, `v18.3`) |
 | :---: | :---: | :---: |
 | <img src="docs/assets/android-retrieve.png" alt="OrbitalDrop Android Retrieve tab" width="250" /> | <img src="docs/assets/android-transit.png" alt="OrbitalDrop Android Transit tab" width="250" /> | <img src="docs/assets/android-control.png" alt="OrbitalDrop Android Control tab" width="250" /> |
 
@@ -103,7 +103,7 @@ flowchart LR
   WIN --> DISK
 ```
 
-For full module layout, HTTP/WS endpoints, single-instance locking, optical CRC-12 layout, and state-machine timings, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For release history from `v0.1` through `v22`, see [CHANGELOG.md](CHANGELOG.md).
+For full module layout, HTTP/WS endpoints, single-instance locking, optical CRC-12 layout, and state-machine timings, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For release history from `v0.1` through `v23`, see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -138,15 +138,15 @@ adb reverse tcp:54321 tcp:54321
 
 ---
 
-## Verification Receipts (`v22`)
+## Verification Receipts (`v23`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
-| Windows Rust tests | `cargo test` | **30 / 30 passed** (incl. legacy `.pending\` migration, bogus empty dir cleanup, metadata-only archive, PIN rate limit `429`, `64 KB` JSON cap `413`, `ct_eq`, dotfile preservation, `x-file-mtime`, CRC-12, 48/48 Galaxy QR decodes via `rqrr`, firewall block rules, `.part` cleanup, config migration) |
-| Windows release build | `cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,085,952` bytes** |
+| Windows Rust tests | `cargo test` | **31 / 31 passed** (incl. staged text / `reject_all_pending`, legacy `.pending\` migration, bogus empty dir cleanup, metadata-only archive, PIN rate limit `429`, `64 KB` JSON cap `413`, `ct_eq`, dotfile preservation, `x-file-mtime`, CRC-12, 48/48 Galaxy QR decodes via `rqrr`, firewall block rules, `.part` cleanup, config migration) |
+| Windows release build | `cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,103,872` bytes** |
 | Android static checks | `dart format lib test && flutter analyze` | **0 issues** |
-| Android unit/widget tests | `flutter test` | **9 / 9 passed** (incl. `autoReceive == false` default, `5.8s` descent → parked `BAY`, History persistence across `Clear`, `.bak`/`.tmp` deletion on unpair) |
-| Android release APK | `flutter build apk --release` | **`65.8 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`) |
+| Android unit/widget tests | `flutter test` | **9 / 9 passed** (incl. `Drop All` → `Clear` transition, `autoReceive == false`, `5.8s` descent → parked `BAY`, History persistence, `.bak`/`.tmp` deletion) |
+| Android release APK | `flutter build apk --release` | **`65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** (`1,420 bytes`) |
 | Live upload probe (`v15`) | Unauth + auth `256 KB` HTTP upload | Unauth rejected (`Unauthorized`); auth returned `HTTP 200`, auto-switched to `Retrieve`, `25.0 MB/s`, `ETA: 00:00` |
 
 ---

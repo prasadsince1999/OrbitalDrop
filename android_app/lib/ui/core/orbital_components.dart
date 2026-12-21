@@ -227,6 +227,7 @@ class OrbitalSectionHeader extends StatelessWidget {
     this.badgeText,
     this.badgeColor,
     this.actionLabel,
+    this.actionColor,
     this.onAction,
     this.trailingIcon,
     this.onTrailingIcon,
@@ -238,6 +239,7 @@ class OrbitalSectionHeader extends StatelessWidget {
   final String? badgeText;
   final Color? badgeColor;
   final String? actionLabel;
+  final Color? actionColor;
   final VoidCallback? onAction;
   final OrbitalIconKind? trailingIcon;
   final VoidCallback? onTrailingIcon;
@@ -316,7 +318,9 @@ class OrbitalSectionHeader extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6.5),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: pal.orange.withValues(alpha: 0.65)),
+                  border: Border.all(
+                    color: (actionColor ?? pal.orange).withValues(alpha: 0.72),
+                  ),
                 ),
                 child: Text(
                   actionLabel!,
@@ -326,7 +330,7 @@ class OrbitalSectionHeader extends StatelessWidget {
                     fontSize: 7.8,
                     fontWeight: FontWeight.w800,
                     height: 1.0,
-                    color: pal.orange,
+                    color: actionColor ?? pal.orange,
                   ),
                 ),
               ),
