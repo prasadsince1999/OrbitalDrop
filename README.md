@@ -8,7 +8,7 @@
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F59E0B?style=flat-square" alt="PRs Welcome" /></a>
     <img src="https://img.shields.io/badge/desktop-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust desktop host" />
     <img src="https://img.shields.io/badge/android-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter Android client" />
-    <img src="https://img.shields.io/badge/tests-35%20Rust%20%7C%2011%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
+    <img src="https://img.shields.io/badge/tests-36%20Rust%20%7C%2012%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>
@@ -162,16 +162,16 @@ flutter build apk --release
 
 ---
 
-## Verification Receipts (`v25.3`)
+## Verification Receipts (`v25.4`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
-| Windows Rust tests (`v25.2`) | `cd desktop && cargo test` | **35 / 35 passed** (incl. BLE 16-byte round-trip, CRC-16, firewall `Public`+`Private` profile check) |
-| Windows release build (`v25.2`) | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,178,624` bytes** (`BLE ON` + 5s tray watchdog live on `0.0.0.0:54321`) |
+| Windows Rust tests (`v25.4`) | `cd desktop && cargo test` | **36 / 36 passed** (incl. `clear_sent_files_keeps_offered_and_history_intact`, BLE, firewall `Public`+`Private`) |
+| Windows release build (`v25.4`) | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,188,864` bytes** (OS-thread tray callbacks, `Auto-Clear Completed`, `N STAGED` pill) |
 | HQ animated README demos (`v25.1`) | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`54` frames, **`444 KB`**) & **`demo-retrieve.webp`** (`48` frames, **`576 KB`**) |
-| Android static checks (`v25.3`) | `cd android && dart format lib test && flutter analyze` | **0 issues** |
-| Android unit/widget tests (`v25.3`) | `cd android && flutter test` | **11 / 11 passed** (incl. Android 17 `ACCESS_LOCAL_NETWORK` flow & fast BLE/LAN race) |
-| Android release APK (`v25.3`) | `cd android && flutter build apk --release` | **`65.6 MB`** (`68,813,310` bytes, `MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
+| Android static checks (`v25.4`) | `cd android && dart format lib test && flutter analyze` | **0 issues** |
+| Android unit/widget tests (`v25.4`) | `cd android && flutter test` | **12 / 12 passed** (incl. `Transit Clear`, `Auto-Clear Completed`, Android 17 `ACCESS_LOCAL_NETWORK` & fast BLE/LAN race) |
+| Android release APK (`v25.4`) | `cd android && flutter build apk --release` | **`65.6 MB`** (`68,813,310` bytes, `MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
 | Pure Wi-Fi hardware test (`v25.3`) | Nothing Phone `A059` (Android 17, no USB tunnel) | `ACCESS_LOCAL_NETWORK` auto-resolved via `GrantPermissionsActivity`; cold start connected to `192.168.1.4:54321` in **`1,058 ms`** (`10 ms` TCP, `8 ms` WS) |
 
 ---

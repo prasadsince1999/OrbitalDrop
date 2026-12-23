@@ -68,6 +68,9 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool _autoSwitchRetrieve = true;
   bool get autoSwitchRetrieve => _autoSwitchRetrieve;
 
+  bool _autoClearDone = true;
+  bool get autoClearDone => _autoClearDone;
+
   String? _statusMessage;
   String? get statusMessage => _statusMessage;
 
@@ -141,6 +144,10 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool get canClearRetrieveInbox =>
       _transfers.any((t) => !t.isUpload && (t.completed || t.error != null)) ||
       visibleInboxMessages.isNotEmpty;
+
+  bool get canClearTransit =>
+      _selectedFiles.isNotEmpty ||
+      _transfers.any((t) => t.isUpload && (t.completed || t.error != null));
 
   void dismissOfferedFile(String fileId) {
     if (_dismissedOfferedIds.add(fileId)) {
@@ -380,15 +387,24 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _clearCompletedTransitSilent() {
+    _transfers.removeWhere((t) => t.isUpload && t.completed && t.error == null);
+  }
+
   void setTab(HomeTab tab) {
     if (_currentTab == tab) return;
-    // Auto-archive completed Retrieve rows into History when leaving Retrieve with nothing active/pending
-    if (_currentTab == HomeTab.receive &&
-        tab != HomeTab.receive &&
-        activeDownload == null &&
-        pendingOfferedFiles.isEmpty &&
-        !isDescentPulsing) {
-      _archiveCompletedInboxSilent();
+    if (_autoClearDone) {
+      // Auto-archive completed Retrieve rows into History when leaving Retrieve with nothing active/pending
+      if (_currentTab == HomeTab.receive &&
+          tab != HomeTab.receive &&
+          activeDownload == null &&
+          pendingOfferedFiles.isEmpty) {
+        _archiveCompletedInboxSilent();
+      }
+      // Auto-clear completed (never failed!) Transit rows when leaving Transit
+      if (_currentTab == HomeTab.send && tab != HomeTab.send && !_sending) {
+        _clearCompletedTransitSilent();
+      }
     }
     _currentTab = tab;
     notifyListeners();
@@ -417,9 +433,16 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  void toggleAutoClearDone() {
+    _autoClearDone = !_autoClearDone;
+    unawaited(_persistPrefs());
+    notifyListeners();
+  }
+
   Future<void> _persistPrefs() => _repo.savePreferences(
     autoReceive: _autoReceive,
     autoSwitchRetrieve: _autoSwitchRetrieve,
+    autoClearDone: _autoClearDone,
     instantSend: _instantSend,
   );
 
@@ -437,6 +460,7 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
       final prefs = await _repo.loadPreferences();
       _autoReceive = prefs['auto_receive'] ?? false;
       _autoSwitchRetrieve = prefs['auto_switch_retrieve'] ?? true;
+      _autoClearDone = prefs['auto_clear_done'] ?? true;
       _instantSend = prefs['instant_send'] ?? false;
     } catch (_) {}
     try {
@@ -812,6 +836,22 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   void clearSelection() {
     _selectedFiles.clear();
+    notifyListeners();
+  }
+
+  void clearTransit() {
+    final hadStaged = _selectedFiles.isNotEmpty;
+    _selectedFiles.clear();
+    final before = _transfers.length;
+    _transfers.removeWhere(
+      (t) => t.isUpload && (t.completed || t.error != null),
+    );
+    final removedDone = before - _transfers.length;
+    if (removedDone > 0) {
+      _setStatusToast('Cleared Transit bay (history kept)');
+    } else if (hadStaged) {
+      _setStatusToast('Cleared staged queue');
+    }
     notifyListeners();
   }
 

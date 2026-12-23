@@ -24,6 +24,8 @@ pub struct AppConfig {
     pub auto_accept: bool,
     #[serde(default = "default_true")]
     pub auto_switch_retrieve: bool,
+    #[serde(default = "default_true")]
+    pub auto_clear_done: bool,
     #[serde(default)]
     pub auto_copy_notes: bool,
     #[serde(default)]
@@ -127,6 +129,7 @@ impl AppConfig {
             paired_device_labels: Vec::new(),
             auto_accept: false,
             auto_switch_retrieve: true,
+            auto_clear_done: true,
             auto_copy_notes: false,
             launch_on_login: false,
             ble_beacon_enabled: true,

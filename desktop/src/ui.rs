@@ -22,7 +22,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PopoverTab {
@@ -198,12 +198,13 @@ pub struct SendMeApp {
     status_is_error: bool,
     active_tab: PopoverTab,
     always_on_top: bool,
-    quitting: bool,
+    quitting: Arc<AtomicBool>,
     launch_pulse_at: Option<Instant>,
     last_launched_colors: Vec<Color32>,
     retrieve_pulse_at: Option<Instant>,
     usb_bridged: Arc<AtomicBool>,
     wake_requested: Arc<AtomicBool>,
+    tray_banner: Arc<Mutex<Option<String>>>,
     adb_wake_tx: Option<Sender<()>>,
     hotspot: Arc<Mutex<HotspotInfo>>,
     hotspot_busy: Arc<AtomicBool>,
@@ -212,10 +213,6 @@ pub struct SendMeApp {
     _instance_guard: Option<Arc<SingleInstanceGuard>>,
     hwnd: Option<isize>,
     _tray: Option<TrayIcon>,
-    id_open: MenuId,
-    id_folder: MenuId,
-    id_copy: MenuId,
-    id_quit: MenuId,
 }
 
 impl SendMeApp {
@@ -254,19 +251,89 @@ impl SendMeApp {
         let id_copy = MenuId::new("copy");
         let id_quit = MenuId::new("quit");
 
+        let quitting = Arc::new(AtomicBool::new(false));
+        let wake_requested = Arc::new(AtomicBool::new(false));
+        let tray_banner = Arc::new(Mutex::new(None));
+
         let tray = build_tray(&id_open, &id_folder, &id_copy, &id_quit);
+        let (adb_wake_tx, adb_wake_rx) = mpsc::channel::<()>();
+
+        // CRITICAL: Register OS-thread tray callbacks because Windows stops delivering WM_PAINT
+        // (and thus eframe's App::update()) whenever the window is hidden with SW_HIDE.
         if tray.is_some() {
-            let ctx_wake = cc.egui_ctx.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_millis(250));
-                ctx_wake.request_repaint();
-            });
+            let ctx_icon = cc.egui_ctx.clone();
+            let wake_icon = Arc::clone(&wake_requested);
+            let adb_icon = adb_wake_tx.clone();
+            TrayIconEvent::set_event_handler(Some(move |ev: TrayIconEvent| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = ev
+                {
+                    if let Some(h) = hwnd {
+                        show_hwnd_from_tray(h);
+                        bring_hwnd_to_front(h);
+                        apply_win11_rounded_style(h);
+                    }
+                    wake_icon.store(true, Ordering::Release);
+                    let _ = adb_icon.send(());
+                    ctx_icon.request_repaint();
+                }
+            }));
+
+            let ctx_menu = cc.egui_ctx.clone();
+            let wake_menu = Arc::clone(&wake_requested);
+            let quit_menu = Arc::clone(&quitting);
+            let banner_menu = Arc::clone(&tray_banner);
+            let state_menu = Arc::clone(&state);
+            let adb_menu = adb_wake_tx.clone();
+            let open_id = id_open.clone();
+            let folder_id = id_folder.clone();
+            let copy_id = id_copy.clone();
+            let quit_id = id_quit.clone();
+            MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
+                if ev.id == open_id {
+                    if let Some(h) = hwnd {
+                        show_hwnd_from_tray(h);
+                        bring_hwnd_to_front(h);
+                        apply_win11_rounded_style(h);
+                    }
+                    wake_menu.store(true, Ordering::Release);
+                    let _ = adb_menu.send(());
+                    ctx_menu.request_repaint();
+                } else if ev.id == folder_id {
+                    let dir = state_menu
+                        .config
+                        .read()
+                        .expect("config")
+                        .downloads_dir
+                        .clone();
+                    open_folder_in_explorer(&dir);
+                } else if ev.id == copy_id {
+                    let url = state_menu.connect_url();
+                    let ok = copy_text_to_clipboard(&url);
+                    if let Ok(mut b) = banner_menu.lock() {
+                        *b = Some(if ok {
+                            "Pair link copied".to_string()
+                        } else {
+                            "Could not access clipboard".to_string()
+                        });
+                    }
+                    ctx_menu.request_repaint();
+                } else if ev.id == quit_id {
+                    quit_menu.store(true, Ordering::Release);
+                    if let Some(h) = hwnd {
+                        request_close_from_tray(h);
+                    }
+                    ctx_menu.request_repaint();
+                }
+            }));
         }
 
         let usb_bridged = Arc::new(AtomicBool::new(false));
         let usb_flag = Arc::clone(&usb_bridged);
         let usb_state = Arc::clone(&state);
-        let (adb_wake_tx, adb_wake_rx) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             let mut was_ok = false;
             loop {
@@ -299,12 +366,16 @@ impl SendMeApp {
             }
         });
 
-        let wake_requested = Arc::new(AtomicBool::new(false));
         if let Some(ref guard) = instance_guard {
             let wake_flag = Arc::clone(&wake_requested);
             let ctx_wake = cc.egui_ctx.clone();
             let adb_tx = adb_wake_tx.clone();
             guard.start_wake_listener(move || {
+                if let Some(h) = hwnd {
+                    show_hwnd_from_tray(h);
+                    bring_hwnd_to_front(h);
+                    apply_win11_rounded_style(h);
+                }
                 wake_flag.store(true, Ordering::Release);
                 let _ = adb_tx.send(());
                 ctx_wake.request_repaint();
@@ -395,12 +466,13 @@ impl SendMeApp {
             status_is_error: false,
             active_tab: PopoverTab::Transit,
             always_on_top: false,
-            quitting: false,
+            quitting,
             launch_pulse_at: None,
             last_launched_colors: Vec::new(),
             retrieve_pulse_at: None,
             usb_bridged,
             wake_requested,
+            tray_banner,
             adb_wake_tx: Some(adb_wake_tx),
             hotspot,
             hotspot_busy,
@@ -409,10 +481,6 @@ impl SendMeApp {
             _instance_guard: instance_guard,
             hwnd,
             _tray: tray,
-            id_open,
-            id_folder,
-            id_copy,
-            id_quit,
         }
     }
 
@@ -490,34 +558,16 @@ impl SendMeApp {
     }
 
     fn process_tray_events(&mut self, ctx: &egui::Context) {
+        if self.quitting.load(Ordering::Acquire) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
         if self.wake_requested.swap(false, Ordering::AcqRel) {
             self.restore_and_focus(ctx);
         }
-
-        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                ..
-            } = ev
-            {
-                self.restore_and_focus(ctx);
-            }
-        }
-
-        while let Ok(ev) = MenuEvent::receiver().try_recv() {
-            if ev.id == self.id_open {
-                self.restore_and_focus(ctx);
-            } else if ev.id == self.id_folder {
-                let dir = self.state.config.read().expect("config").downloads_dir.clone();
-                open_folder_in_explorer(&dir);
-            } else if ev.id == self.id_copy {
-                let url = self.state.connect_url();
-                ctx.copy_text(url);
-                self.set_banner("Pair link copied", false);
-            } else if ev.id == self.id_quit {
-                self.quitting = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+        let pending_banner = self.tray_banner.lock().ok().and_then(|mut b| b.take());
+        if let Some(msg) = pending_banner {
+            self.set_banner(msg, false);
         }
     }
 
@@ -586,7 +636,7 @@ impl eframe::App for SendMeApp {
             }
         }
 
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting.load(Ordering::Acquire) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.hide_to_tray(ctx);
         }
@@ -986,13 +1036,22 @@ impl eframe::App for SendMeApp {
                                     .add_sized([cols[idx].available_width(), 26.0], btn)
                                     .clicked()
                                 {
-                                    // Auto-archive completed Retrieve rows into History when leaving Retrieve
-                                    if self.active_tab == PopoverTab::Retrieve
-                                        && tab != PopoverTab::Retrieve
-                                        && self.retrieve_pulse_at.is_none()
-                                        && !rx_active_now
-                                    {
-                                        self.state.archive_completed_inbox();
+                                    // Auto-archive completed Retrieve / Transit rows when enabled in Control
+                                    if cfg_snapshot.auto_clear_done {
+                                        if self.active_tab == PopoverTab::Retrieve
+                                            && tab != PopoverTab::Retrieve
+                                            && self.retrieve_pulse_at.is_none()
+                                            && !rx_active_now
+                                        {
+                                            self.state.archive_completed_inbox();
+                                        }
+                                        if self.active_tab == PopoverTab::Transit
+                                            && tab != PopoverTab::Transit
+                                            && self.launch_pulse_at.is_none()
+                                            && self.active_transfer_metrics("download").is_none()
+                                        {
+                                            self.state.clear_sent_files();
+                                        }
                                     }
                                     self.active_tab = tab;
                                 }
@@ -1113,6 +1172,16 @@ impl SendMeApp {
         let stage = orbital_stage_from_progress(progress, active_bool, pulse_secs);
 
         let staged = self.state.staged_files.read().expect("staged").clone();
+        let sent = self
+            .state
+            .sent_files
+            .read()
+            .expect("sent")
+            .iter()
+            .take(6)
+            .cloned()
+            .collect::<Vec<_>>();
+        let can_clear_transit = !staged.is_empty() || !sent.is_empty();
         let staged_colors: Vec<Color32> = staged
             .iter()
             .map(|f| payload_file_visual(&f.name, pal).1)
@@ -1181,7 +1250,7 @@ impl SendMeApp {
                         ui.set_max_size(Vec2::new(inner_w, inner_h));
                         ui.spacing_mut().item_spacing.y = 4.0;
 
-                        // Staging header (with History icon matching Retrieve!)
+                        // Staging header (with N STAGED pill, dynamic Clear, and History icon matching Android!)
                         ui.horizontal(|ui| {
                             ui.label(
                                 egui::RichText::new("PAYLOAD STAGING")
@@ -1194,6 +1263,26 @@ impl SendMeApp {
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = 5.0;
+                                    orbital_status_pill(
+                                        ui,
+                                        &format!("{} STAGED", staged.len()),
+                                        pal.cyan,
+                                    );
+                                    if can_clear_transit
+                                        && ctrl_chip_btn_accent(
+                                            ui,
+                                            pal,
+                                            "Clear",
+                                            pal.orange,
+                                            pal.orange,
+                                        )
+                                        .on_hover_text("Clear staged & launched rows (keeps History)")
+                                        .clicked()
+                                    {
+                                        self.state.clear_staged_files();
+                                        self.state.clear_sent_files();
+                                        self.set_banner("Cleared Transit bay (history kept)", false);
+                                    }
                                     let (hr, hresp) =
                                         ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
                                     ui.painter().rect_filled(
@@ -1224,27 +1313,14 @@ impl SendMeApp {
                                     if hresp.on_hover_text("Mission History").clicked() {
                                         self.show_history_modal = true;
                                     }
-                                    if !staged.is_empty()
-                                        && ctrl_chip_btn_accent(
-                                            ui,
-                                            pal,
-                                            "Clear",
-                                            pal.orange,
-                                            pal.orange,
-                                        )
-                                        .on_hover_text("Clear staged queue")
-                                        .clicked()
-                                    {
-                                        self.state.clear_staged_files();
-                                    }
                                 },
                             );
                         });
 
-                        // Staged list / Drop prompt (strictly bounded height)
+                        // Staged list / Launched rows / Drop prompt (strictly bounded height)
                         ui.allocate_ui(Vec2::new(ui.available_width(), list_h), |ui| {
                             orbital_scroll_area(ui, pal, "od_staged_list", Some(list_h), |ui| {
-                                    if staged.is_empty() {
+                                    if staged.is_empty() && sent.is_empty() {
                                         let empty_h = (list_h - 4.0).max(88.0);
                                         let (empty_r, _) = ui.allocate_exact_size(
                                             Vec2::new(ui.available_width(), empty_h),
@@ -1407,6 +1483,91 @@ impl SendMeApp {
                                         }
                                         if let Some(id) = remove_id {
                                             self.state.remove_staged_file(&id);
+                                        }
+                                        for s in sent.iter() {
+                                            egui::Frame::new()
+                                                .fill(pal.well)
+                                                .corner_radius(CornerRadius::same(9))
+                                                .stroke(Stroke::new(
+                                                    1.0_f32,
+                                                    Color32::from_rgba_unmultiplied(
+                                                        pal.green.r(),
+                                                        pal.green.g(),
+                                                        pal.green.b(),
+                                                        115,
+                                                    ),
+                                                ))
+                                                .inner_margin(egui::Margin::symmetric(7, 6))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                                        let (ic_r, _) = ui.allocate_exact_size(
+                                                            Vec2::splat(22.0),
+                                                            Sense::hover(),
+                                                        );
+                                                        ui.painter().rect_filled(
+                                                            ic_r,
+                                                            CornerRadius::same(5),
+                                                            Color32::from_rgba_unmultiplied(
+                                                                pal.green.r(),
+                                                                pal.green.g(),
+                                                                pal.green.b(),
+                                                                36,
+                                                            ),
+                                                        );
+                                                        paint_orbital_icon(
+                                                            ui.painter(),
+                                                            ic_r.center(),
+                                                            13.0,
+                                                            OrbitalIcon::Check,
+                                                            pal.green,
+                                                        );
+                                                        let text_w =
+                                                            (ui.available_width() - 6.0).max(40.0);
+                                                        let sub = format!(
+                                                            "{} • LAUNCHED",
+                                                            format_bytes(s.size)
+                                                        );
+                                                        ui.allocate_ui_with_layout(
+                                                            Vec2::new(text_w, 26.0),
+                                                            egui::Layout::top_down(
+                                                                egui::Align::LEFT,
+                                                            ),
+                                                            |ui| {
+                                                                ui.set_width(text_w);
+                                                                ui.set_clip_rect(
+                                                                    ui.clip_rect()
+                                                                        .intersect(ui.max_rect()),
+                                                                );
+                                                                ui.spacing_mut().item_spacing.y =
+                                                                    0.0;
+                                                                ui.add(
+                                                                    egui::Label::new(
+                                                                        egui::RichText::new(
+                                                                            &s.name,
+                                                                        )
+                                                                        .size(10.5)
+                                                                        .strong()
+                                                                        .color(pal.text),
+                                                                    )
+                                                                    .truncate(),
+                                                                )
+                                                                .on_hover_text(&s.name);
+                                                                ui.add(
+                                                                    egui::Label::new(
+                                                                        egui::RichText::new(sub)
+                                                                            .monospace()
+                                                                            .size(8.4)
+                                                                            .color(pal.muted),
+                                                                    )
+                                                                    .truncate(),
+                                                                );
+                                                            },
+                                                        );
+                                                    });
+                                                });
+                                            ui.add_space(3.0);
                                         }
                                     }
                             });
@@ -1821,7 +1982,7 @@ impl SendMeApp {
                                             pal.orange,
                                             pal.orange,
                                         )
-                                        .on_hover_text("Archive saved items to History (keeps files)")
+                                        .on_hover_text("Clear finished inbox rows (keeps files & History)")
                                         .clicked()
                                         {
                                             let n = self.state.archive_completed_inbox();
@@ -2728,6 +2889,23 @@ impl SendMeApp {
                         }
                     }
                 });
+                if compact_toggle_cell(
+                    ui,
+                    pal,
+                    OrbitalIcon::History,
+                    "Auto-Clear Completed",
+                    if cfg.auto_clear_done {
+                        "Clear finished rows on tab switch"
+                    } else {
+                        "Keep rows until you tap Clear"
+                    },
+                    cfg.auto_clear_done,
+                ) {
+                    if let Ok(mut wcfg) = self.state.config.write() {
+                        wcfg.auto_clear_done = !wcfg.auto_clear_done;
+                        let _ = wcfg.save();
+                    }
+                }
             });
 
         ui.add_space(6.0);
@@ -3156,7 +3334,7 @@ impl SendMeApp {
                     pal.error,
                 );
                 if qresp.on_hover_text("Fully stop server and exit app").clicked() {
-                    self.quitting = true;
+                    self.quitting.store(true, Ordering::Release);
                     _ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
@@ -6132,6 +6310,20 @@ mod aspect_lock {
             let _ = ShowWindow(hwnd, 9); // SW_RESTORE
         }
     }
+
+    pub fn request_close_from_tray(hwnd: isize) {
+        const WM_CLOSE: u32 = 0x0010;
+        const SW_SHOWNA: i32 = 8;
+        #[link(name = "user32")]
+        extern "system" {
+            fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
+        }
+        unsafe {
+            // Unhide without stealing focus so winit/eframe receives WM_PAINT and honors ViewportCommand::Close.
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+            let _ = PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+    }
 }
 
 fn install_aspect_lock_subclass(hwnd: isize) {
@@ -6169,6 +6361,64 @@ fn hide_hwnd_to_tray(hwnd: isize) {
 #[cfg(windows)]
 fn show_hwnd_from_tray(hwnd: isize) {
     aspect_lock::show_from_tray(hwnd);
+}
+
+#[cfg(windows)]
+fn request_close_from_tray(hwnd: isize) {
+    aspect_lock::request_close_from_tray(hwnd);
+}
+
+#[cfg(windows)]
+fn copy_text_to_clipboard(text: &str) -> bool {
+    use std::ffi::c_void;
+    const CF_UNICODETEXT: u32 = 13;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd_new_owner: isize) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(u_format: u32, h_mem: *mut c_void) -> *mut c_void;
+        fn CloseClipboard() -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalAlloc(u_flags: u32, dw_bytes: usize) -> *mut c_void;
+        fn GlobalLock(h_mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(h_mem: *mut c_void) -> i32;
+        fn GlobalFree(h_mem: *mut c_void) -> *mut c_void;
+    }
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_len = wide.len() * std::mem::size_of::<u16>();
+    unsafe {
+        if OpenClipboard(0) == 0 {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+        if hmem.is_null() {
+            let _ = CloseClipboard();
+            return false;
+        }
+        let ptr = GlobalLock(hmem) as *mut u16;
+        if ptr.is_null() {
+            let _ = GlobalFree(hmem);
+            let _ = CloseClipboard();
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        let _ = GlobalUnlock(hmem);
+        let ok = !SetClipboardData(CF_UNICODETEXT, hmem).is_null();
+        if !ok {
+            let _ = GlobalFree(hmem);
+        }
+        let _ = CloseClipboard();
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+fn copy_text_to_clipboard(_text: &str) -> bool {
+    false
 }
 
 fn apply_theme(ctx: &egui::Context, pal: Palette) {

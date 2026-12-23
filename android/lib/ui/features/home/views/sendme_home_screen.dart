@@ -562,10 +562,8 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                               trailingIcon: OrbitalIconKind.history,
                               onTrailingIcon: () =>
                                   _showHistorySheet(context, vm, pal),
-                              actionLabel: vm.selectedFiles.isNotEmpty
-                                  ? 'Clear'
-                                  : null,
-                              onAction: vm.clearSelection,
+                              actionLabel: vm.canClearTransit ? 'Clear' : null,
+                              onAction: vm.clearTransit,
                             ),
                             const SizedBox(height: 8),
                             Expanded(
@@ -1730,6 +1728,20 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                   value: vm.instantSend,
                                   pal: pal,
                                   onChanged: (_) => vm.toggleInstantSend(),
+                                ),
+                                Divider(height: 1, color: pal.border),
+                                _PrefToggleRow(
+                                  glyph: OrbitalIconKind.history,
+                                  accent: vm.autoClearDone
+                                      ? pal.cyan
+                                      : pal.muted,
+                                  title: 'Auto-Clear Completed',
+                                  subtitle: vm.autoClearDone
+                                      ? 'Clear finished rows on tab switch'
+                                      : 'Keep rows until you tap Clear',
+                                  value: vm.autoClearDone,
+                                  pal: pal,
+                                  onChanged: (_) => vm.toggleAutoClearDone(),
                                 ),
                               ],
                             ),

@@ -554,6 +554,8 @@ class SendMeRepository {
             'auto_receive': decoded['auto_receive'] as bool,
           if (decoded['auto_switch_retrieve'] is bool)
             'auto_switch_retrieve': decoded['auto_switch_retrieve'] as bool,
+          if (decoded['auto_clear_done'] is bool)
+            'auto_clear_done': decoded['auto_clear_done'] as bool,
           if (decoded['instant_send'] is bool)
             'instant_send': decoded['instant_send'] as bool,
         };
@@ -565,6 +567,7 @@ class SendMeRepository {
   Future<void> savePreferences({
     required bool autoReceive,
     required bool autoSwitchRetrieve,
+    required bool autoClearDone,
     required bool instantSend,
   }) async {
     try {
@@ -574,6 +577,7 @@ class SendMeRepository {
         jsonEncode({
           'auto_receive': autoReceive,
           'auto_switch_retrieve': autoSwitchRetrieve,
+          'auto_clear_done': autoClearDone,
           'instant_send': instantSend,
         }),
       );

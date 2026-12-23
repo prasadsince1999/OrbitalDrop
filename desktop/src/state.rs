@@ -416,6 +416,21 @@ impl AppState {
         self.trigger_repaint();
     }
 
+    /// Clears completed `LAUNCHED` confirmations from the Transit view without cancelling `offered_files` or `history`.
+    pub fn clear_sent_files(&self) -> usize {
+        let cleared = if let Ok(mut sent) = self.sent_files.write() {
+            let n = sent.len();
+            sent.clear();
+            n
+        } else {
+            0
+        };
+        if cleared > 0 {
+            self.trigger_repaint();
+        }
+        cleared
+    }
+
     /// Moves staged files into `offered_files`, transmits staged text notes, and notifies phone clients.
     pub fn dispatch_staged_files(&self) -> (usize, usize) {
         let staged: Vec<SharedFile> = {
@@ -1060,6 +1075,7 @@ mod tests {
             paired_device_labels: vec!["LUNA-1".to_string()],
             auto_accept: false,
             auto_switch_retrieve: true,
+            auto_clear_done: true,
             auto_copy_notes: false,
             launch_on_login: false,
             ble_beacon_enabled: false,
@@ -1191,6 +1207,26 @@ mod tests {
         assert!(!staged_file.exists());
         assert!(saved_file.exists());
         assert_eq!(state.received_files.read().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_sent_files_keeps_offered_and_history_intact() {
+        let root = std::env::temp_dir().join(format!("od_sent_{}", uuid::Uuid::new_v4()));
+        let state = mk_state(&root);
+        let offered_path = root.join("queued.txt");
+        std::fs::write(&offered_path, b"hello").unwrap();
+        state.add_offered_files(vec![offered_path.clone()]);
+        state.record_sent_file("s1", "done.png".into(), 2048);
+
+        assert_eq!(state.sent_files.read().unwrap().len(), 1);
+        assert_eq!(state.history.read().unwrap().len(), 1);
+        assert_eq!(state.offered_files.read().unwrap().len(), 1);
+
+        assert_eq!(state.clear_sent_files(), 1);
+        assert!(state.sent_files.read().unwrap().is_empty());
+        assert_eq!(state.offered_files.read().unwrap().len(), 1);
+        assert_eq!(state.history.read().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

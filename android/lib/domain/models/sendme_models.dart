@@ -139,8 +139,9 @@ OrbitalStage orbitalStageFromProgress({
   bool completedPulse = false,
 }) {
   if (active) {
-    if (progress < 0.68) return OrbitalStage.orbit;
-    if (progress < 0.86) return OrbitalStage.deploy;
+    if (progress < 0.16) return OrbitalStage.staged;
+    if (progress < 0.50) return OrbitalStage.orbit;
+    if (progress < 0.76) return OrbitalStage.deploy;
     return OrbitalStage.returning;
   }
   return completedPulse ? OrbitalStage.returning : OrbitalStage.staged;

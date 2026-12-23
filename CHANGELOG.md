@@ -2,6 +2,27 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v25.4 — System Tray `SW_HIDE` Fix, Unified `Auto-Clear Completed` & `Transit` `Clear` Parity (2026-12-23)
+
+### Fixed
+- **Windows system tray `Open OrbitalDrop` deadlock (`desktop/src/ui.rs`, `desktop/src/single_instance.rs`)**:
+  - Diagnosed why clicking `Open OrbitalDrop` (and every other tray item) did nothing while hidden with `SW_HIDE`, whereas launching from Start Menu restored immediately: in `winit-0.30.13`, `window.request_redraw()` only calls `RedrawWindow(..., RDW_INTERNALPAINT)`, and Windows stops delivering `WM_PAINT` to hidden windows — starving `eframe`'s `App::update()` where `process_tray_events()` was polled. Start Menu worked only because `wake_existing_instance()` called `bring_hwnd_to_front()` directly from the second process.
+  - Registered OS-thread callbacks via `TrayIconEvent::set_event_handler` and `MenuEvent::set_event_handler` (independent of `WM_PAINT`): left-click / `Open` restore and focus immediately, `Open Drop Bay Folder` opens Explorer directly, `Copy Pair Link` writes Win32 `CF_UNICODETEXT` clipboard directly, and `Quit` sets shared `quitting` atomic flag + calls `ShowWindow(SW_SHOWNA)` + `PostMessageW(WM_CLOSE)` so `eframe` exits cleanly even while hidden. Also reinforced `start_wake_listener` to call `show_hwnd_from_tray` + `bring_hwnd_to_front` directly.
+- **Android `TRANSIT` stuck `LAUNCHED` rows & missing `Clear` (`sendme_view_model.dart`, `sendme_home_screen.dart`)**:
+  - Replaced `clearSelection()`-only header button with `canClearTransit` / `clearTransit()`, keeping **`Clear`** visible whenever staged *or* completed/failed upload rows remain (never cancelling in-flight uploads).
+  - Removed decorative animation-timer gates (`!isLaunchPulsing`, `!isDescentPulsing`) from tab-switch auto-clearing so switching tabs during the 6.8s/5.8s return pulse still clears completed rows cleanly when `Auto-Clear Completed` is enabled (failed rows stay visible with `RETRY` + `Clear`).
+- **Windows ↔ Android `Transit` / `Control` parity (`desktop/src/config.rs`, `desktop/src/state.rs`, `desktop/src/ui.rs`, `sendme_models.dart`, `sendme_repository.dart`, `sendme_view_model.dart`, `sendme_home_screen.dart`)**:
+  - Added **`Auto-Clear Completed`** (`auto_clear_done`, default `true`) toggle to `Control` on both Windows (`UPLINK & MESH`) and Android (`Mission Rules`). When ON, completed `LAUNCHED` / `SAVED` rows clear automatically on tab switch (keeping `Mission History` intact); when OFF, they persist until `Clear` is tapped.
+  - Windows `Transit` now displays completed `sent_files` (`LAUNCHED`, green check), adds the matching **`N STAGED`** pill in `PAYLOAD STAGING`, and wires `Clear` to clear both `staged_files` and `sent_files` (never cancelling `offered_files`).
+  - Aligned Android live-upload `orbitalStageFromProgress()` thresholds (`0.68 / 0.86` → **`0.16 / 0.50 / 0.76`**) to match Windows and the pulse timer.
+
+### Verified
+- Rust (`v25.4`): `cd desktop && cargo test` (**36/36 passed**, incl. new `clear_sent_files_keeps_offered_and_history_intact`), `cargo build --release` (**0 warnings**, `orbitaldrop.exe` = **`9,188,864` bytes**, deployed live as `PID 2004`).
+- Android (`v25.4`): `dart format` + `flutter analyze` (**0 issues**), `flutter test --reporter expanded` (**12/12 passed**, incl. new `Transit Clear` + `Auto-Clear Completed` widget regression test), `flutter build apk --release` (**`68,813,310` bytes / `65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`), installed via `adb install -r` on `00160353N000148`.
+- Live visual & wake checks: Inspected Windows `Transit` (`570×999`, crisp `0 STAGED` pill + `History` icon), `Retrieve` (`1 LIVE`), Android `CONTROL` (`Auto-Clear Completed` fits cleanly with zero scroll), and verified `AFTER_HIDE_VISIBLE=False` → `AFTER_WAKE_EVENT_VISIBLE=True` via OS wake event.
+
+---
+
 ## v25.3 — Android 17 `ACCESS_LOCAL_NETWORK` Split Prompt & Fast BLE/LAN Failover Race (2026-12-23)
 
 ### Fixed

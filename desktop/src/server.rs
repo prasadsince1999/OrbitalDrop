@@ -865,6 +865,7 @@ mod tests {
             paired_device_labels: vec!["LUNA-1".to_string()],
             auto_accept: true,
             auto_switch_retrieve: true,
+            auto_clear_done: true,
             auto_copy_notes: false,
             launch_on_login: false,
             ble_beacon_enabled: false,

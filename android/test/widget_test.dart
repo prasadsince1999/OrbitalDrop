@@ -30,11 +30,13 @@ class _TestSendMeRepository extends SendMeRepository {
   Future<void> savePreferences({
     required bool autoReceive,
     required bool autoSwitchRetrieve,
+    required bool autoClearDone,
     required bool instantSend,
   }) async {
     _prefs = {
       'auto_receive': autoReceive,
       'auto_switch_retrieve': autoSwitchRetrieve,
+      'auto_clear_done': autoClearDone,
       'instant_send': instantSend,
     };
   }
@@ -284,12 +286,20 @@ void main() {
         OrbitalStage.staged,
       );
       expect(
+        orbitalStageFromProgress(progress: 0.10, active: true),
+        OrbitalStage.staged,
+      );
+      expect(
         orbitalStageFromProgress(progress: 0.4, active: true),
         OrbitalStage.orbit,
       );
       expect(
-        orbitalStageFromProgress(progress: 0.85, active: true),
+        orbitalStageFromProgress(progress: 0.62, active: true),
         OrbitalStage.deploy,
+      );
+      expect(
+        orbitalStageFromProgress(progress: 0.85, active: true),
+        OrbitalStage.returning,
       );
       expect(
         orbitalStageFromProgress(progress: 1.0, active: true),
@@ -986,6 +996,93 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(bleSweepApi.sweepCancelled, isTrue);
   });
+
+  testWidgets(
+    'Transit Clear removes completed LAUNCHED rows and Auto-Clear Completed toggles tab-switch cleanup',
+    (tester) async {
+      final platform = _MultiPickPlatform(const [
+        LocalFileSelection(path: '/tmp/shot.png', name: 'shot.png', size: 2048),
+      ]);
+      final store = _FakeCredentialsStore(
+        platformBridge: platform,
+        initial: const PairCredentials(
+          ip: '192.168.1.4',
+          lanIp: '192.168.1.4',
+          port: 54321,
+          token: 'tok-1',
+          deviceName: 'PRASAD',
+        ),
+      );
+      final api = _FakeApiService(onlineHosts: {'192.168.1.4'});
+      final repo = _TestSendMeRepository(
+        api: api,
+        store: store,
+        platform: platform,
+      );
+      final vm = SendMeViewModel(repository: repo);
+      await vm.init();
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: MaterialApp(
+            theme: buildSendMeTheme(),
+            home: SendMeHomeScreen(viewModel: vm),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Launch 1 file -> 0 STAGED, LAUNCHED row stays visible, Clear MUST remain visible!
+      await vm.pickAndStageFiles();
+      await vm.sendSelectedFiles();
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('0 STAGED'), findsOneWidget);
+      expect(find.text('shot.png'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+      expect(vm.autoClearDone, isTrue);
+      expect(vm.history.length, 1);
+
+      // Default autoClearDone=true clears completed row on leaving Transit (history kept).
+      await tester.tap(find.text('CONTROL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TRANSIT'));
+      await tester.pumpAndSettle();
+      expect(find.text('shot.png'), findsNothing);
+      expect(vm.history.length, 1);
+
+      // Turn Auto-Clear Completed OFF in Control -> leaving Transit keeps completed row until Clear tap.
+      await tester.tap(find.text('CONTROL'));
+      await tester.pumpAndSettle();
+      expect(find.text('Auto-Clear Completed'), findsOneWidget);
+      vm.toggleAutoClearDone();
+      expect(vm.autoClearDone, isFalse);
+
+      await tester.tap(find.text('TRANSIT'));
+      await tester.pumpAndSettle();
+      await vm.pickAndStageFiles();
+      await vm.sendSelectedFiles();
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('shot.png'), findsOneWidget);
+
+      await tester.tap(find.text('CONTROL'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TRANSIT'));
+      await tester.pumpAndSettle();
+      expect(find.text('shot.png'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.text('shot.png'), findsNothing);
+      expect(find.text('Clear'), findsNothing);
+      expect(vm.history.length, 2);
+
+      vm.dispose();
+    },
+  );
 }
 
 class _RacingFakeApiService extends SendMeApiService {
