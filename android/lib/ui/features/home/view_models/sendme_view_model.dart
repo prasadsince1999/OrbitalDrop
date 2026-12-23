@@ -80,6 +80,10 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool _reconnectingNow = false;
   bool get reconnectingNow => _reconnectingNow;
 
+  bool _localNetworkDenied = false;
+  bool get localNetworkDenied => _localNetworkDenied;
+  bool _promptedLocalNetwork = false;
+
   bool _isDarkTheme = true;
   bool get isDarkTheme => _isDarkTheme;
 
@@ -448,6 +452,9 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
       _enqueueIncomingShare(initialShare);
     }
 
+    // Android 17+ silently drops LAN TCP SYNs until ACCESS_LOCAL_NETWORK is granted.
+    await _ensureLocalNetworkPermission(promptIfDenied: true);
+
     final saved = await _repo.loadSavedCredentials();
     if (saved == null) {
       _phase = ConnectionPhase.unpaired;
@@ -461,16 +468,69 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
     await _connectSaved(saved);
   }
 
+  Future<bool> _ensureLocalNetworkPermission({
+    bool promptIfDenied = false,
+  }) async {
+    try {
+      final hasPerm = await _repo.hasLocalNetworkPermission();
+      _localNetworkDenied = !hasPerm;
+      if (!hasPerm && promptIfDenied && !_promptedLocalNetwork) {
+        _promptedLocalNetwork = true;
+        final granted = await _repo.requestLocalNetworkPermission();
+        _localNetworkDenied = !granted;
+        return granted;
+      }
+      return hasPerm;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> requestLocalNetworkPermission() async {
+    final granted = await _repo.requestLocalNetworkPermission(
+      allowSettingsFallback: true,
+    );
+    _localNetworkDenied = !granted;
+    if (granted) {
+      _offlineReason = null;
+      _errorMessage = null;
+      _setStatusToast('Local Network access granted');
+      notifyListeners();
+      if (_creds != null) {
+        await retryConnection(silent: false);
+      } else {
+        await scanNetwork();
+      }
+      return;
+    }
+    _offlineReason = 'Local Network permission denied on Android. Tap ALLOW LOCAL NETWORK to enable Wi-Fi transfers.';
+    _setErrorToast('Local Network permission required for Wi-Fi');
+    notifyListeners();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed || state != AppLifecycleState.resumed) return;
     _reconnectTimer?.cancel();
+    unawaited(_handleResume());
+  }
+
+  Future<void> _handleResume() async {
+    final wasDenied = _localNetworkDenied;
+    final granted = await _ensureLocalNetworkPermission();
+    if (_disposed) return;
+    if (wasDenied && granted) {
+      _offlineReason = null;
+      _errorMessage = null;
+      _setStatusToast('Local Network access granted');
+      notifyListeners();
+    }
     if (_creds == null || _phase == ConnectionPhase.unpaired) {
-      unawaited(scanNetwork());
-    } else if (_phase == ConnectionPhase.offline) {
-      unawaited(retryConnection(silent: true));
+      await scanNetwork();
+    } else if (_phase == ConnectionPhase.offline || (wasDenied && granted)) {
+      await retryConnection(silent: true);
     } else if (_phase == ConnectionPhase.connected) {
-      unawaited(_verifyOnResume());
+      await _verifyOnResume();
     }
   }
 
@@ -1084,6 +1144,9 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
       _offlineReason = null;
       _errorMessage = null;
       _reconnectingNow = false;
+      if (!resolvedCreds.isUsbBridge) {
+        _localNetworkDenied = false;
+      }
       if (_currentTab == HomeTab.settings && _selectedFiles.isEmpty) {
         _currentTab = HomeTab.send;
       }
@@ -1127,6 +1190,9 @@ class SendMeViewModel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   String _formatConnectError(Object e, String host, int port) {
+    if (_localNetworkDenied) {
+      return 'Local Network permission denied on Android. Tap ALLOW LOCAL NETWORK to enable Wi-Fi transfers.';
+    }
     if (e is SendMeConnectFailure) {
       return e.userMessage;
     }

@@ -21,10 +21,13 @@ class SendMeApiService {
   }
 
   /// Probes USB loopback (127.0.0.1 via adb reverse) plus all /24 Wi-Fi/LAN subnets.
+  /// Stops starting new batches immediately once [shouldCancel] returns true.
   Future<List<DiscoveredHost>> discoverLanHosts({
     int port = defaultPort,
+    bool Function()? shouldCancel,
   }) async {
     final found = <DiscoveredHost>[];
+    if (shouldCancel?.call() == true) return found;
     final usbHost = await probeHost('127.0.0.1', port: port);
     if (usbHost != null) {
       found.add(
@@ -36,6 +39,7 @@ class SendMeApiService {
         ),
       );
     }
+    if (shouldCancel?.call() == true) return found;
 
     final localNet = await _localNetworkInfo();
     if (localNet.prefixes.isEmpty) return found;
@@ -52,6 +56,7 @@ class SendMeApiService {
 
     const batchSize = 24;
     for (var i = 0; i < candidateIps.length; i += batchSize) {
+      if (shouldCancel?.call() == true) break;
       final end = (i + batchSize).clamp(0, candidateIps.length);
       final batch = candidateIps.sublist(i, end);
       final results = await Future.wait(

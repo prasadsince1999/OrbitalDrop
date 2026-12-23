@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -48,9 +49,18 @@ class _TestSendMeRepository extends SendMeRepository {
 }
 
 class _FakePlatformBridge extends PlatformBridge {
-  _FakePlatformBridge({String? filesDir}) : _filesDir = filesDir ?? '.';
+  _FakePlatformBridge({
+    String? filesDir,
+    this.localNetGranted = true,
+    this.grantOnRequest = true,
+    this.bleHits = const [],
+  }) : _filesDir = filesDir ?? '.';
 
   final String _filesDir;
+  bool localNetGranted;
+  bool grantOnRequest;
+  int localNetPromptCount = 0;
+  List<BleBeaconHit> bleHits;
 
   @override
   Future<String> getFilesDir() async => _filesDir;
@@ -95,8 +105,22 @@ class _FakePlatformBridge extends PlatformBridge {
   Future<void> deleteCacheFile(String path) async {}
 
   @override
+  Future<bool> hasLocalNetworkPermission() async => localNetGranted;
+
+  @override
+  Future<bool> requestLocalNetworkPermission({
+    bool allowSettingsFallback = false,
+  }) async {
+    localNetPromptCount++;
+    if (grantOnRequest) {
+      localNetGranted = true;
+    }
+    return localNetGranted;
+  }
+
+  @override
   Future<List<BleBeaconHit>> scanBleBeacons({bool silent = false}) async =>
-      const [];
+      bleHits;
 
   @override
   Future<SharedIncomingPayload?> consumeInitialShare() async => null;
@@ -158,10 +182,12 @@ class _FakeApiService extends SendMeApiService {
   int fetchCalls = 0;
 
   @override
-  Future<List<DiscoveredHost>> discoverLanHosts({int port = 54321}) async =>
-      discovered
-          .where((h) => onlineHosts.isEmpty || onlineHosts.contains(h.ip))
-          .toList();
+  Future<List<DiscoveredHost>> discoverLanHosts({
+    int port = 54321,
+    bool Function()? shouldCancel,
+  }) async => discovered
+      .where((h) => onlineHosts.isEmpty || onlineHosts.contains(h.ip))
+      .toList();
 
   @override
   Future<SendMeStateSnapshot> fetchState(
@@ -826,6 +852,198 @@ void main() {
       vm.dispose();
     },
   );
+
+  testWidgets(
+    'Android 17 ACCESS_LOCAL_NETWORK denied prompts once, surfaces ALLOW CTA instead of AP Isolation, and recovers on grant',
+    (tester) async {
+      final platform = _FakePlatformBridge(
+        localNetGranted: false,
+        grantOnRequest: false,
+      );
+      final store = _FakeCredentialsStore(
+        platformBridge: platform,
+        initial: const PairCredentials(
+          ip: '192.168.1.4',
+          lanIp: '192.168.1.4',
+          port: 54321,
+          token: 'tok-1',
+          deviceName: 'PRASAD',
+        ),
+      );
+      final api = _FakeApiService(
+        onlineHosts: {},
+        hostErrors: {
+          '192.168.1.4': const SocketException(
+            'Connection timed out (errno = 110)',
+          ),
+        },
+        discovered: const [],
+      );
+      final repo = _TestSendMeRepository(
+        api: api,
+        store: store,
+        platform: platform,
+      );
+      final vm = SendMeViewModel(repository: repo);
+      await vm.init();
+
+      expect(platform.localNetPromptCount, 1);
+      expect(vm.localNetworkDenied, isTrue);
+      expect(vm.phase, ConnectionPhase.offline);
+      expect(vm.offlineReason, contains('Local Network permission denied'));
+      expect(vm.offlineReason, isNot(contains('AP Isolation')));
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: MaterialApp(
+            theme: buildSendMeTheme(),
+            home: SendMeHomeScreen(viewModel: vm),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('ALLOW LOCAL NETWORK'), findsOneWidget);
+      await tester.tap(find.text('CONTROL'));
+      await tester.pumpAndSettle();
+      expect(find.text('ALLOW'), findsOneWidget);
+
+      platform.grantOnRequest = true;
+      api.onlineHosts = {'192.168.1.4'};
+      await tester.tap(find.text('ALLOW'));
+      await tester.pumpAndSettle();
+
+      expect(vm.localNetworkDenied, isFalse);
+      expect(vm.phase, ConnectionPhase.connected);
+      expect(vm.creds?.ip, '192.168.1.4');
+
+      vm.dispose();
+    },
+  );
+
+  test('connectOrRecover returns fast from healthy LAN IP and cancels /24 sweep when BLE hits', () async {
+    final platform = _FakePlatformBridge(
+      bleHits: const [
+        BleBeaconHit(
+          ip: '192.168.1.4',
+          port: 54321,
+          nonce: 'deadbeef',
+          rssi: -52,
+        ),
+      ],
+    );
+    final store = _FakeCredentialsStore(platformBridge: platform);
+    final slowApi = _RacingFakeApiService(
+      fastWinnerIp: '192.168.1.4',
+      hangingIps: {'192.168.1.5', '192.168.137.1'},
+    );
+    final repo = _TestSendMeRepository(
+      api: slowApi,
+      store: store,
+      platform: platform,
+    );
+    const saved = PairCredentials(
+      ip: '192.168.1.5',
+      lanIp: '192.168.1.5',
+      knownIps: ['192.168.1.5', '192.168.1.4'],
+      port: 54321,
+      token: 'tok-1',
+      deviceName: 'PRASAD',
+    );
+
+    final sw = Stopwatch()..start();
+    final (recovered, _) = await repo.connectOrRecover(saved);
+    sw.stop();
+    expect(recovered.ip, '192.168.1.4');
+    // Must not wait for hanging 192.168.1.5 (2.5s) or 192.168.137.1 (2.5s)!
+    expect(sw.elapsedMilliseconds, lessThan(800));
+
+    // Now test fallback BLE racing against a hanging /24 sweep.
+    final bleSweepApi = _RacingFakeApiService(
+      fastWinnerIp: '192.168.1.4',
+      hangingIps: {'192.168.1.5', '127.0.0.1', '192.168.137.1'},
+      failFastIps: {'192.168.1.5', '127.0.0.1', '192.168.137.1'},
+      sweepHangDuration: const Duration(seconds: 3),
+    );
+    final bleRepo = _TestSendMeRepository(
+      api: bleSweepApi,
+      store: store,
+      platform: platform,
+    );
+    const movedSaved = PairCredentials(
+      ip: '192.168.1.5',
+      lanIp: '192.168.1.5',
+      port: 54321,
+      token: 'tok-1',
+      deviceName: 'PRASAD',
+    );
+    final sw2 = Stopwatch()..start();
+    final (bleRecovered, _) = await bleRepo.connectOrRecover(movedSaved);
+    sw2.stop();
+    expect(bleRecovered.ip, '192.168.1.4');
+    expect(sw2.elapsedMilliseconds, lessThan(900));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(bleSweepApi.sweepCancelled, isTrue);
+  });
+}
+
+class _RacingFakeApiService extends SendMeApiService {
+  _RacingFakeApiService({
+    required this.fastWinnerIp,
+    this.hangingIps = const {},
+    this.failFastIps = const {},
+    this.sweepHangDuration = Duration.zero,
+  });
+
+  final String fastWinnerIp;
+  final Set<String> hangingIps;
+  final Set<String> failFastIps;
+  final Duration sweepHangDuration;
+  bool sweepCancelled = false;
+
+  @override
+  Future<List<DiscoveredHost>> discoverLanHosts({
+    int port = 54321,
+    bool Function()? shouldCancel,
+  }) async {
+    for (var i = 0; i < 30; i++) {
+      if (shouldCancel?.call() == true) {
+        sweepCancelled = true;
+        return const [];
+      }
+      await Future<void>.delayed(
+        Duration(milliseconds: sweepHangDuration == Duration.zero ? 1 : 50),
+      );
+    }
+    return const [];
+  }
+
+  @override
+  Future<SendMeStateSnapshot> fetchState(
+    PairCredentials creds, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (failFastIps.contains(creds.ip)) {
+      throw const SocketException('Connection refused (errno = 111)');
+    }
+    if (hangingIps.contains(creds.ip)) {
+      await Future<void>.delayed(const Duration(seconds: 2, milliseconds: 500));
+      throw TimeoutException('Timed out');
+    }
+    if (creds.ip == fastWinnerIp) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      return SendMeStateSnapshot(
+        deviceName: 'PRASAD',
+        lanIp: fastWinnerIp,
+        port: creds.port,
+        offeredFiles: const [],
+        receivedFiles: const [],
+        messages: const [],
+      );
+    }
+    throw const SocketException('Connection refused (errno = 111)');
+  }
 }
 
 class _OfferedApiService extends _FakeApiService {

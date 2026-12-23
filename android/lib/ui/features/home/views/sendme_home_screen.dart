@@ -226,32 +226,47 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(
-                  child: OrbitalActionButton(
-                    label: 'OPEN CONTROL',
-                    glyph: OrbitalIconKind.control,
-                    pal: pal,
-                    accent: pal.cyan,
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      vm.setTab(HomeTab.settings);
-                    },
+                if (vm.localNetworkDenied) ...[
+                  Expanded(
+                    child: OrbitalPrimaryCta(
+                      label: 'ALLOW LOCAL NETWORK',
+                      glyph: OrbitalIconKind.shield,
+                      pal: pal,
+                      height: 46,
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        vm.requestLocalNetworkPermission();
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OrbitalPrimaryCta(
-                    label: vm.reconnectingNow ? 'SYNCING…' : 'RETRY LINK',
-                    glyph: OrbitalIconKind.reconnect,
-                    animateGlyph: vm.reconnectingNow,
-                    pal: pal,
-                    height: 46,
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      vm.retryConnection(silent: false);
-                    },
+                ] else ...[
+                  Expanded(
+                    child: OrbitalActionButton(
+                      label: 'OPEN CONTROL',
+                      glyph: OrbitalIconKind.control,
+                      pal: pal,
+                      accent: pal.cyan,
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        vm.setTab(HomeTab.settings);
+                      },
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OrbitalPrimaryCta(
+                      label: vm.reconnectingNow ? 'SYNCING…' : 'RETRY LINK',
+                      glyph: OrbitalIconKind.reconnect,
+                      animateGlyph: vm.reconnectingNow,
+                      pal: pal,
+                      height: 46,
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        vm.retryConnection(silent: false);
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           ],
@@ -606,17 +621,23 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                                 behavior:
                                                     HitTestBehavior.opaque,
                                                 onTap: () =>
-                                                    _showLinkDiagnosticsSheet(
-                                                      vm,
-                                                      pal,
-                                                    ),
+                                                    vm.localNetworkDenied
+                                                    ? vm.requestLocalNetworkPermission()
+                                                    : _showLinkDiagnosticsSheet(
+                                                        vm,
+                                                        pal,
+                                                      ),
                                                 child: OrbitalStatusPill(
-                                                  label: vm.reconnectingNow
-                                                      ? 'SYNCING…'
-                                                      : 'NO LINK • DETAILS',
-                                                  color: vm.reconnectingNow
+                                                  label: vm.localNetworkDenied
+                                                      ? 'ALLOW LOCAL NETWORK'
+                                                      : (vm.reconnectingNow
+                                                            ? 'SYNCING…'
+                                                            : 'NO LINK • DETAILS'),
+                                                  color: vm.localNetworkDenied
                                                       ? pal.amber
-                                                      : pal.error,
+                                                      : (vm.reconnectingNow
+                                                            ? pal.amber
+                                                            : pal.error),
                                                   showDot: true,
                                                 ),
                                               ),
@@ -1008,23 +1029,28 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                               onTap: () =>
                                                   vm.phase ==
                                                       ConnectionPhase.offline
-                                                  ? _showLinkDiagnosticsSheet(
-                                                      vm,
-                                                      pal,
-                                                    )
+                                                  ? (vm.localNetworkDenied
+                                                        ? vm.requestLocalNetworkPermission()
+                                                        : _showLinkDiagnosticsSheet(
+                                                            vm,
+                                                            pal,
+                                                          ))
                                                   : vm.refreshState(),
                                               child: OrbitalStatusPill(
                                                 label:
                                                     vm.phase ==
                                                         ConnectionPhase.offline
-                                                    ? (vm.reconnectingNow
-                                                          ? 'SYNCING…'
-                                                          : 'OFFLINE • RETRY')
+                                                    ? (vm.localNetworkDenied
+                                                          ? 'ALLOW LOCAL NETWORK'
+                                                          : (vm.reconnectingNow
+                                                                ? 'SYNCING…'
+                                                                : 'OFFLINE • RETRY'))
                                                     : '$linkLabel • ARMED',
                                                 color:
                                                     vm.phase ==
                                                         ConnectionPhase.offline
-                                                    ? (vm.reconnectingNow
+                                                    ? ((vm.reconnectingNow ||
+                                                              vm.localNetworkDenied)
                                                           ? pal.amber
                                                           : pal.error)
                                                     : (vm.phase ==
@@ -1423,7 +1449,8 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
                                     : pal.amber)
                               : (hostCount > 0 ? pal.success : pal.cyan),
                         ),
-                        if (vm.phase == ConnectionPhase.offline) ...[
+                        if (vm.phase == ConnectionPhase.offline ||
+                            vm.localNetworkDenied) ...[
                           const SizedBox(height: 8),
                           _InlineOfflineBanner(vm: vm, pal: pal),
                         ],
@@ -2297,23 +2324,28 @@ class _InlineOfflineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final targetName = vm.creds?.deviceName ?? 'PC HOST';
+    final permDenied = vm.localNetworkDenied;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         color: pal.errorContainer,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: pal.error.withValues(alpha: 0.42)),
+        border: Border.all(
+          color: (permDenied ? pal.amber : pal.error).withValues(alpha: 0.45),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           OrbitalGlyph(
-            kind: vm.reconnectingNow
-                ? OrbitalIconKind.reconnect
-                : OrbitalIconKind.wifiOff,
-            color: vm.reconnectingNow ? pal.amber : pal.error,
+            kind: permDenied
+                ? OrbitalIconKind.shield
+                : (vm.reconnectingNow
+                      ? OrbitalIconKind.reconnect
+                      : OrbitalIconKind.wifiOff),
+            color: (permDenied || vm.reconnectingNow) ? pal.amber : pal.error,
             size: 17,
-            animate: true,
+            animate: !permDenied,
           ),
           const SizedBox(width: 9),
           Expanded(
@@ -2322,16 +2354,30 @@ class _InlineOfflineBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  vm.reconnectingNow
-                      ? 'Syncing with $targetName…'
-                      : 'Signal lost • $targetName',
+                  permDenied
+                      ? 'Local Network access needed'
+                      : (vm.reconnectingNow
+                            ? 'Syncing with $targetName…'
+                            : 'Signal lost • $targetName'),
                   style: TextStyle(
                     fontSize: 11.2,
                     fontWeight: FontWeight.w700,
                     color: pal.onErrorContainer,
                   ),
                 ),
-                if (vm.offlineReason != null)
+                if (permDenied)
+                  Text(
+                    'Android 17+ blocks Wi-Fi LAN discovery until granted.',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'JetBrainsMono',
+                      fontSize: 8.4,
+                      height: 1.35,
+                      color: pal.onErrorContainer.withValues(alpha: 0.88),
+                    ),
+                  )
+                else if (vm.offlineReason != null)
                   Text(
                     vm.offlineReason!,
                     maxLines: 3,
@@ -2348,12 +2394,14 @@ class _InlineOfflineBanner extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           TextButton(
-            onPressed: vm.reconnectingNow ? null : vm.retryConnection,
+            onPressed: permDenied
+                ? vm.requestLocalNetworkPermission
+                : (vm.reconnectingNow ? null : vm.retryConnection),
             style: TextButton.styleFrom(
               minimumSize: const Size(48, 40),
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            child: vm.reconnectingNow
+            child: vm.reconnectingNow && !permDenied
                 ? SizedBox(
                     width: 14,
                     height: 14,
@@ -2363,12 +2411,12 @@ class _InlineOfflineBanner extends StatelessWidget {
                     ),
                   )
                 : Text(
-                    'RETRY',
+                    permDenied ? 'ALLOW' : 'RETRY',
                     style: TextStyle(
                       fontFamily: 'JetBrainsMono',
                       fontSize: 9.5,
                       fontWeight: FontWeight.w800,
-                      color: pal.orange,
+                      color: permDenied ? pal.amber : pal.orange,
                     ),
                   ),
           ),

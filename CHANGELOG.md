@@ -2,6 +2,28 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v25.3 — Android 17 `ACCESS_LOCAL_NETWORK` Split Prompt & Fast BLE/LAN Failover Race (2026-12-23)
+
+### Fixed
+- **Android 17 (API 37) `ACCESS_LOCAL_NETWORK` silently blocking Wi-Fi TCP (`BleBeaconScanner.kt`, `MainActivity.kt`, `platform_bridge.dart`, `sendme_view_model.dart`, `sendme_home_screen.dart`)**:
+  - Empirical A/B testing on Nothing Phone `A059` (Android 17, `ro.build.version.sdk=37`) proved that declaring `ACCESS_LOCAL_NETWORK` starts it `granted=false` and silently drops app UID LAN SYNs (`192.168.1.4:54321` → `latencyMs=1203 err=110 ETIMEDOUT`) while Chrome and `toybox nc` connect immediately. Because `v25.2` bundled `ACCESS_LOCAL_NETWORK` inside `BleBeaconScanner.requiredPermissions()` while `hasScanPermission()` checked only `BLUETOOTH_SCAN`, users with BLE already granted were never prompted.
+  - Split `ACCESS_LOCAL_NETWORK` cleanly from BLE scan permissions (`hasLocalNetworkPermission`, `requestLocalNetworkPermission` with request code `4107` and `<350ms` immediate-denial Settings fallback only on explicit tap).
+  - `SendMeViewModel.init()` now checks and prompts once before discovery/reconnect, re-checks on `AppLifecycleState.resumed`, and replaces misleading `"router AP Isolation"` copy with an actionable **`ALLOW LOCAL NETWORK`** / **`ALLOW`** button when denied.
+- **Slow `connectOrRecover()` blocking on dead IPs & full `/24` sweep (`sendme_api_service.dart`, `sendme_repository.dart`)**:
+  - Replaced `Future.wait` across `fastTargets` with `_raceFastCandidates()` (completes immediately on index `0` or once higher-priority candidates fail; `120ms` grace timer if a lower-priority candidate hits first).
+  - Replaced `Future.wait([bleFuture, lanFuture])` with `_raceBleAndLanSweep()` + `discoverLanHosts(shouldCancel:)`, returning immediately when either BLE or `/24` sweep verifies `/api/state` and canceling remaining sweep batches.
+
+### Verified
+- Android static & unit checks: `dart format lib test` (0 errors), `flutter analyze` (**0 issues**), `flutter test` (**11/11 passed**, adding Android 17 permission-denied UI/recovery test and fast candidate/BLE-cancellation race test).
+- Android release APK: `flutter build apk --release` (**`68,813,310` bytes / `65.6 MB`**, `MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`).
+- Real hardware (`Nothing A059`, `00160353N000148`, Android 17, `adb reverse --remove-all` looped):
+  - After `pm revoke ACCESS_LOCAL_NETWORK` with `BLUETOOTH_SCAN` already `granted=true`, launching `v25.3` automatically invoked `GrantPermissionsActivity` (`09:56:31.722` → `09:56:31.953`, auto-resolved to `granted=true, flags=[USER_SET]`, ticker showed **`Local Network access granted`**).
+  - Pure Wi-Fi cold start connected to `192.168.1.4:54321` in **`1,058 ms`** (`TcpMetricsLogger`: `latencyMs=10 err=0` for `/api/state`, `latencyMs=8 err=0` for WS, `127.0.0.1` `err=111 ECONNREFUSED` in `1 ms` confirming zero USB tunnel), matching **`● LINK NOMINAL • 192.168.1.4:54321`**.
+  - Live BLE scan count (`dumpsys bluetooth_manager`): `0 / 326` matching `0xFFFF` results for `com.ksmxtech.sendme.sendme_android`.
+- Desktop host unchanged from `v25.2` (`cargo test` **35/35**, `orbitaldrop.exe` `9,178,624` bytes live on `0.0.0.0:54321`).
+
+---
+
 ## v25.2 — USB→Wi-Fi Failover, Silent BLE Auto-Reconnect & Firewall Profile Audit (2026-12-23)
 
 ### Fixed

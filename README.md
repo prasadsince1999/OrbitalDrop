@@ -8,7 +8,7 @@
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F59E0B?style=flat-square" alt="PRs Welcome" /></a>
     <img src="https://img.shields.io/badge/desktop-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust desktop host" />
     <img src="https://img.shields.io/badge/android-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter Android client" />
-    <img src="https://img.shields.io/badge/tests-35%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
+    <img src="https://img.shields.io/badge/tests-35%20Rust%20%7C%2011%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>
@@ -77,9 +77,11 @@ Most local file-transfer tools rely on **UDP multicast** (`224.0.0.167` / mDNS) 
 ## Key Features
 
 - **Zero-multicast connectivity stack**
-  - **BLE discovery beacon → Wi-Fi TCP handoff** (`desktop/src/ble_beacon.rs` ↔ `BleBeaconScanner.kt`): 16-byte Manufacturer Specific Data (`OD\x01`, IPv4, port, ephemeral nonce, **CRC-16/CCITT**, **zero PIN/tokens broadcast**). Runs via native WinRT `BluetoothLEAdvertisementPublisher` on Windows and a bounded `2.6s` burst scan on Android, verifying every hit over direct Wi-Fi TCP `GET /api/health` before surfacing it as `(BLE)`.
+  - **BLE discovery beacon → Wi-Fi TCP handoff** (`desktop/src/ble_beacon.rs` ↔ `BleBeaconScanner.kt`): 16-byte Manufacturer Specific Data (`OD\x01`, IPv4, port, ephemeral nonce, **CRC-16/CCITT**, **zero PIN/tokens broadcast**). Runs via native WinRT `BluetoothLEAdvertisementPublisher` (with a 5s background tray watchdog) on Windows and a bounded `2.6s` burst scan on Android, verifying every hit over direct Wi-Fi TCP `GET /api/health` before surfacing it as `(BLE)`.
+  - **Android 17+ Local Network runtime permission** (`ACCESS_LOCAL_NETWORK`): Split cleanly from `BLUETOOTH_SCAN`, prompted once at launch with an inline **`ALLOW LOCAL NETWORK`** fallback CTA if denied.
+  - **Fast failover racing** (`sendme_repository.dart`): Priority candidates race concurrently (`120ms` grace for higher-priority paths), and silent BLE discovery races against cancelable `/24` TCP sweep batches so reconnects never stall on dead IPs.
   - Direct **Wi-Fi LAN** (`GET /api/health` TCP sweep across active `/24` subnet).
-  - Built-in **Windows Mobile Hotspot** control tile and **Firewall `Block`-rule** diagnostics.
+  - Built-in **Windows Mobile Hotspot** control tile and **Firewall `Block`-rule** / `Public`+`Private` profile diagnostics.
   - Embedded **browser PWA fallback** (`desktop/assets/index.html`) served directly by the desktop host for zero-install devices.
 - **Two optical pairing modes**
   - **Orbital Cloud** (`desktop/src/orbital_cloud.rs` ↔ `OrbitalCloudScanActivity.kt`): 64-bit dual polar-ring particle orb encoding host IPv4 + 6-digit PIN + **CRC-12**, decoded via native CameraX with 2-frame lock.
@@ -160,16 +162,17 @@ flutter build apk --release
 
 ---
 
-## Verification Receipts (`v25.1`)
+## Verification Receipts (`v25.3`)
 
 | Target | Command / Check | Result |
 | --- | --- | --- |
-| Windows Rust tests | `cd desktop && cargo test` | **34 / 34 passed** (incl. BLE 16-byte round-trip + CRC-16 rejecting all 128 single-bit flips) |
-| Windows release build | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,158,144` bytes** (`BLE ON` verified live on Intel adapter; pixel-locked 3-tier alignment) |
-| HQ animated README demos | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`54` frames, **`444 KB`**) & **`demo-retrieve.webp`** (`48` frames, **`576 KB`**) |
-| Android static checks | `cd android && dart format lib test && flutter analyze` | **0 issues** |
-| Android unit/widget tests | `cd android && flutter test` | **9 / 9 passed** (updated for `Abort All` + `DOCK`) |
-| Android release APK | `cd android && flutter build apk --release` | **`65.6 MB`**, updated with `BleBeaconScanner.kt` (`MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
+| Windows Rust tests (`v25.2`) | `cd desktop && cargo test` | **35 / 35 passed** (incl. BLE 16-byte round-trip, CRC-16, firewall `Public`+`Private` profile check) |
+| Windows release build (`v25.2`) | `cd desktop && cargo build --release` | **0 warnings**, `orbitaldrop.exe` = **`9,178,624` bytes** (`BLE ON` + 5s tray watchdog live on `0.0.0.0:54321`) |
+| HQ animated README demos (`v25.1`) | `ffmpeg` `libwebp_anim` (`520×912`, `q=92`) | **`demo-launch.webp`** (`54` frames, **`444 KB`**) & **`demo-retrieve.webp`** (`48` frames, **`576 KB`**) |
+| Android static checks (`v25.3`) | `cd android && dart format lib test && flutter analyze` | **0 issues** |
+| Android unit/widget tests (`v25.3`) | `cd android && flutter test` | **11 / 11 passed** (incl. Android 17 `ACCESS_LOCAL_NETWORK` flow & fast BLE/LAN race) |
+| Android release APK (`v25.3`) | `cd android && flutter build apk --release` | **`65.6 MB`** (`68,813,310` bytes, `MaterialIcons-Regular.otf` tree-shaken **99.9%** to `1,420 bytes`) |
+| Pure Wi-Fi hardware test (`v25.3`) | Nothing Phone `A059` (Android 17, no USB tunnel) | `ACCESS_LOCAL_NETWORK` auto-resolved via `GrantPermissionsActivity`; cold start connected to `192.168.1.4:54321` in **`1,058 ms`** (`10 ms` TCP, `8 ms` WS) |
 
 ---
 

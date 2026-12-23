@@ -17,8 +17,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -43,6 +45,7 @@ class MainActivity : FlutterActivity() {
         private const val PICK_DIR_REQ = 4104
         private const val SCAN_CLOUD_REQ = 4105
         private const val BLE_SCAN_PERM_REQ = 4106
+        private const val LOCAL_NET_PERM_REQ = 4107
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -51,6 +54,9 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingCloudResult: MethodChannel.Result? = null
     private var pendingBleResult: MethodChannel.Result? = null
+    private var pendingLocalNetResult: MethodChannel.Result? = null
+    private var pendingLocalNetSettingsFallback: Boolean = false
+    private var localNetAskedAtMs: Long = 0L
     private var pendingPickKind: String = "file"
     private var pendingInitialShare: Map<String, Any>? = null
 
@@ -181,6 +187,23 @@ class MainActivity : FlutterActivity() {
                         ioExecutor.execute {
                             val ok = openDownloadedFile(fileName)
                             mainHandler.post { result.success(ok) }
+                        }
+                    }
+                    "hasLocalNetworkPermission" -> {
+                        result.success(BleBeaconScanner.hasLocalNetworkPermission(this))
+                    }
+                    "requestLocalNetworkPermission" -> {
+                        val allowSettings = call.argument<Boolean>("allowSettingsFallback") ?: false
+                        if (BleBeaconScanner.hasLocalNetworkPermission(this)) {
+                            result.success(true)
+                        } else if (Build.VERSION.SDK_INT >= 37) {
+                            pendingLocalNetResult?.success(false)
+                            pendingLocalNetResult = result
+                            pendingLocalNetSettingsFallback = allowSettings
+                            localNetAskedAtMs = SystemClock.elapsedRealtime()
+                            requestPermissions(arrayOf(BleBeaconScanner.LOCAL_NETWORK_PERM), LOCAL_NET_PERM_REQ)
+                        } else {
+                            result.success(true)
                         }
                     }
                     "scanBleBeacons" -> {
@@ -661,6 +684,26 @@ class MainActivity : FlutterActivity() {
                     cb.success(emptyList<Map<String, Any>>())
                 }
             }
+            return
+        }
+        if (requestCode == LOCAL_NET_PERM_REQ) {
+            val cb = pendingLocalNetResult
+            val allowSettings = pendingLocalNetSettingsFallback
+            val elapsedMs = SystemClock.elapsedRealtime() - localNetAskedAtMs
+            pendingLocalNetResult = null
+            pendingLocalNetSettingsFallback = false
+            val granted = BleBeaconScanner.hasLocalNetworkPermission(this)
+            if (!granted && allowSettings && Build.VERSION.SDK_INT >= 37 &&
+                !shouldShowRequestPermissionRationale(BleBeaconScanner.LOCAL_NETWORK_PERM) &&
+                elapsedMs < 350L
+            ) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)
+                )
+                runCatching { startActivity(settingsIntent) }
+            }
+            cb?.success(granted)
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

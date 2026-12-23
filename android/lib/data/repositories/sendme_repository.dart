@@ -24,6 +24,15 @@ class SendMeRepository {
 
   Future<void> clearSavedCredentials() => store.clear();
 
+  Future<bool> hasLocalNetworkPermission() =>
+      platform.hasLocalNetworkPermission();
+
+  Future<bool> requestLocalNetworkPermission({
+    bool allowSettingsFallback = false,
+  }) => platform.requestLocalNetworkPermission(
+    allowSettingsFallback: allowSettingsFallback,
+  );
+
   /// Discovers hosts via BLE discovery beacons + unicast TCP /24 sweep in parallel.
   /// Every BLE hit is verified via direct Wi-Fi TCP `GET /api/health` before surfacing.
   Future<List<DiscoveredHost>> discoverHosts({int port = 54321}) async {
@@ -163,7 +172,7 @@ class SendMeRepository {
     String? lanIpTried = saved.preferredLanIp;
     String? lanError;
 
-    // 1. Try fast priority candidates in parallel without wiping saved LAN identity.
+    // 1. Race fast priority candidates concurrently without waiting on dead/timed-out IPs.
     final fastTargets = <String>{
       if (saved.ip.isNotEmpty) saved.ip,
       '127.0.0.1',
@@ -172,84 +181,40 @@ class SendMeRepository {
       '192.168.137.1',
     }.toList();
 
-    final fastResults = await Future.wait(
-      fastTargets.map((ip) async {
-        final candidate = saved.withResolvedHost(connectedIp: ip);
-        try {
-          final state = await api.fetchState(
-            candidate,
-            timeout: const Duration(milliseconds: 1200),
-          );
-          return (ip: ip, state: state, error: null as Object?);
-        } catch (e) {
-          return (ip: ip, state: null as SendMeStateSnapshot?, error: e);
-        }
-      }),
-    );
-
-    for (final res in fastResults) {
-      if (res.error is HttpException &&
-          (res.error as HttpException).message == '401') {
-        throw res.error!;
-      }
+    final fastWinner = await _raceFastCandidates(saved, fastTargets);
+    if (fastWinner.authError != null) {
+      throw fastWinner.authError!;
+    }
+    if (fastWinner.hit != null) {
+      final (hitIp, state) = fastWinner.hit!;
+      final updated = saved.withResolvedHost(
+        connectedIp: hitIp,
+        serverLanIp: state.lanIp,
+        resolvedDeviceName: state.deviceName,
+      );
+      await store.save(updated);
+      return (updated, state);
     }
 
-    // Prefer saved transport order when multiple paths respond cleanly.
-    for (final preferredIp in fastTargets) {
-      final hit = fastResults
-          .where((r) => r.ip == preferredIp && r.state != null)
-          .firstOrNull;
-      if (hit != null && hit.state != null) {
-        final updated = saved.withResolvedHost(
-          connectedIp: hit.ip,
-          serverLanIp: hit.state!.lanIp,
-          resolvedDeviceName: hit.state!.deviceName,
-        );
-        await store.save(updated);
-        return (updated, hit.state!);
-      }
-    }
+    usbError = fastWinner.usbError;
+    lanIpTried = fastWinner.lanIpTried ?? saved.preferredLanIp;
+    lanError = fastWinner.lanError;
 
-    for (final res in fastResults) {
-      final errStr = res.error?.toString();
-      if (errStr == null) continue;
-      if (res.ip == '127.0.0.1') {
-        usbError = errStr;
-      } else if (res.ip == saved.preferredLanIp || lanIpTried == null) {
-        lanIpTried = res.ip;
-        lanError ??= errStr;
-      }
+    // 2. Race silent BLE beacon against /24 LAN sweep; return the instant either verifies
+    //    `/api/state` and cancel remaining /24 batches immediately.
+    final raced = await _raceBleAndLanSweep(saved);
+    if (raced.authError != null) {
+      throw raced.authError!;
     }
-
-    // 2. Fallback BLE beacon (silent, never pops a dialog) + /24 LAN sweep (handles PC DHCP IP change)
-    //    + trailing USB check in case ADB just attached.
-    final bleFuture = platform.scanBleBeacons(silent: true);
-    final lanFuture = api.discoverLanHosts(port: saved.port);
-    final discResults = await Future.wait<Object>([bleFuture, lanFuture]);
-    final bleHits = discResults[0] as List<BleBeaconHit>;
-    final hosts = discResults[1] as List<DiscoveredHost>;
-    final scanIps = <String>{
-      ...bleHits.map((b) => b.ip),
-      ...hosts.map((h) => h.ip),
-      '127.0.0.1',
-    };
-    for (final ip in scanIps) {
-      final candidate = saved.withResolvedHost(connectedIp: ip);
-      try {
-        final state = await api.fetchState(
-          candidate,
-          timeout: const Duration(milliseconds: 1600),
-        );
-        final updated = saved.withResolvedHost(
-          connectedIp: ip,
-          serverLanIp: state.lanIp,
-          resolvedDeviceName: state.deviceName,
-        );
-        await store.save(updated);
-        return (updated, state);
-      } on HttpException catch (e) {
-        if (e.message == '401') rethrow;
-      } catch (_) {}
+    if (raced.hit != null) {
+      final (ip, state) = raced.hit!;
+      final updated = saved.withResolvedHost(
+        connectedIp: ip,
+        serverLanIp: state.lanIp,
+        resolvedDeviceName: state.deviceName,
+      );
+      await store.save(updated);
+      return (updated, state);
     }
 
     throw SendMeConnectFailure(
@@ -260,6 +225,197 @@ class SendMeRepository {
       lanIp: lanIpTried,
       lanFailure: lanError,
     );
+  }
+
+  Future<
+    ({
+      (String, SendMeStateSnapshot)? hit,
+      HttpException? authError,
+      String? usbError,
+      String? lanIpTried,
+      String? lanError,
+    })
+  >
+  _raceFastCandidates(PairCredentials saved, List<String> fastTargets) async {
+    if (fastTargets.isEmpty) {
+      return (
+        hit: null,
+        authError: null,
+        usbError: null,
+        lanIpTried: null,
+        lanError: null,
+      );
+    }
+
+    final completer =
+        Completer<
+          ({
+            (String, SendMeStateSnapshot)? hit,
+            HttpException? authError,
+            String? usbError,
+            String? lanIpTried,
+            String? lanError,
+          })
+        >();
+    final finished = List<bool>.filled(fastTargets.length, false);
+    var remaining = fastTargets.length;
+    var bestIdx = fastTargets.length;
+    (String, SendMeStateSnapshot)? bestHit;
+    HttpException? authError;
+    String? usbError;
+    String? lanIpTried = saved.preferredLanIp;
+    String? lanError;
+    Timer? graceTimer;
+
+    void finishNow() {
+      graceTimer?.cancel();
+      graceTimer = null;
+      if (completer.isCompleted) return;
+      if (bestHit != null) {
+        completer.complete((
+          hit: bestHit,
+          authError: null,
+          usbError: usbError,
+          lanIpTried: lanIpTried,
+          lanError: lanError,
+        ));
+      } else {
+        completer.complete((
+          hit: null,
+          authError: authError,
+          usbError: usbError,
+          lanIpTried: lanIpTried,
+          lanError: lanError,
+        ));
+      }
+    }
+
+    bool higherPriorityStillPending() {
+      for (var j = 0; j < bestIdx; j++) {
+        if (!finished[j]) return true;
+      }
+      return false;
+    }
+
+    for (var i = 0; i < fastTargets.length; i++) {
+      final ip = fastTargets[i];
+      final candidate = saved.withResolvedHost(connectedIp: ip);
+      unawaited(
+        api
+            .fetchState(candidate, timeout: const Duration(milliseconds: 1200))
+            .then(
+              (state) {
+                finished[i] = true;
+                remaining--;
+                if (completer.isCompleted) return;
+                if (i < bestIdx) {
+                  bestIdx = i;
+                  bestHit = (ip, state);
+                }
+                if (i == 0 || !higherPriorityStillPending() || remaining == 0) {
+                  finishNow();
+                } else {
+                  graceTimer ??= Timer(
+                    const Duration(milliseconds: 120),
+                    finishNow,
+                  );
+                }
+              },
+              onError: (Object e) {
+                finished[i] = true;
+                remaining--;
+                if (completer.isCompleted) return;
+                if (e is HttpException && e.message == '401') {
+                  authError ??= e;
+                } else {
+                  final errStr = e.toString();
+                  if (ip == '127.0.0.1') {
+                    usbError = errStr;
+                  } else if (ip == saved.preferredLanIp || lanIpTried == null) {
+                    lanIpTried = ip;
+                    lanError ??= errStr;
+                  }
+                }
+                if (remaining == 0 ||
+                    (bestHit != null && !higherPriorityStillPending())) {
+                  finishNow();
+                }
+              },
+            ),
+      );
+    }
+
+    return completer.future;
+  }
+
+  Future<({(String, SendMeStateSnapshot)? hit, HttpException? authError})>
+  _raceBleAndLanSweep(PairCredentials saved) async {
+    final completer =
+        Completer<
+          ({(String, SendMeStateSnapshot)? hit, HttpException? authError})
+        >();
+    var cancelled = false;
+    var pendingBranches = 2;
+    final probedIps = <String>{};
+    HttpException? authError;
+
+    void markBranchDone() {
+      pendingBranches--;
+      if (pendingBranches <= 0 && !completer.isCompleted) {
+        completer.complete((hit: null, authError: authError));
+      }
+    }
+
+    Future<void> probeCandidates(Iterable<String> ips) async {
+      for (final ip in ips) {
+        if (cancelled || completer.isCompleted) return;
+        if (!probedIps.add(ip)) continue;
+        final candidate = saved.withResolvedHost(connectedIp: ip);
+        try {
+          final state = await api.fetchState(
+            candidate,
+            timeout: const Duration(milliseconds: 1600),
+          );
+          if (!completer.isCompleted) {
+            cancelled = true;
+            completer.complete((hit: (ip, state), authError: null));
+          }
+          return;
+        } on HttpException catch (e) {
+          if (e.message == '401') {
+            authError ??= e;
+            cancelled = true;
+            if (!completer.isCompleted) {
+              completer.complete((hit: null, authError: authError));
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Branch A: Silent BLE beacon listener (~2.6s burst, never blocks on /24 sweep).
+    unawaited(
+      platform
+          .scanBleBeacons(silent: true)
+          .then((hits) => probeCandidates(hits.map((b) => b.ip)))
+          .catchError((_) {})
+          .whenComplete(markBranchDone),
+    );
+
+    // Branch B: Unicast /24 TCP sweep (cancels between batches once BLE succeeds).
+    unawaited(
+      api
+          .discoverLanHosts(port: saved.port, shouldCancel: () => cancelled)
+          .then(
+            (hosts) =>
+                probeCandidates([...hosts.map((h) => h.ip), '127.0.0.1']),
+          )
+          .catchError((_) {})
+          .whenComplete(markBranchDone),
+    );
+
+    return completer.future;
   }
 
   Future<SendMeStateSnapshot> fetchState(PairCredentials creds) =>

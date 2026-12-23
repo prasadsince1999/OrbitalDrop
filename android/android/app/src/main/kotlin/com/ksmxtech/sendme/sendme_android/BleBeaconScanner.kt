@@ -28,6 +28,7 @@ object BleBeaconScanner {
     const val VERSION: Byte = 0x01
     const val PAYLOAD_LEN: Int = 16
     const val FLAG_HOTSPOT_ACTIVE: Int = 1 shl 1
+    const val LOCAL_NETWORK_PERM: String = "android.permission.ACCESS_LOCAL_NETWORK"
 
     data class BeaconHit(
         val ip: String,
@@ -46,16 +47,19 @@ object BleBeaconScanner {
         )
     }
 
+    /** BLE scan permissions only — kept separate from ACCESS_LOCAL_NETWORK so neither masks the other. */
     fun requiredPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 37) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                "android.permission.ACCESS_LOCAL_NETWORK",
-            )
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN)
         } else {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    fun hasLocalNetworkPermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= 37) {
+            ContextCompat.checkSelfPermission(context, LOCAL_NETWORK_PERM) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
         }
 
     fun hasBleOnlyPermission(context: Context): Boolean {

@@ -146,6 +146,29 @@ class PlatformBridge {
     }
   }
 
+  Future<bool> hasLocalNetworkPermission() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('hasLocalNetworkPermission');
+      return ok ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<bool> requestLocalNetworkPermission({
+    bool allowSettingsFallback = false,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'requestLocalNetworkPermission',
+        {'allowSettingsFallback': allowSettingsFallback},
+      );
+      return ok ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<List<BleBeaconHit>> scanBleBeacons({bool silent = false}) async {
     try {
       final raw = await _channel.invokeMethod<List<dynamic>>('scanBleBeacons', {
