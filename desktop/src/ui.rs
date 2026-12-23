@@ -207,7 +207,7 @@ pub struct SendMeApp {
     adb_wake_tx: Option<Sender<()>>,
     hotspot: Arc<Mutex<HotspotInfo>>,
     hotspot_busy: Arc<AtomicBool>,
-    ble_beacon: BleBeaconHandle,
+    ble_beacon: Arc<BleBeaconHandle>,
     ble_nonce: u32,
     _instance_guard: Option<Arc<SingleInstanceGuard>>,
     hwnd: Option<isize>,
@@ -327,6 +327,45 @@ impl SendMeApp {
             });
         }
 
+        let ble_beacon = Arc::new(BleBeaconHandle::spawn());
+        let ble_nonce: u32 = rand::random();
+        // Background 5s watchdog keeps BLE discovery beacon updated after DHCP changes / sleep-wake
+        // even while the desktop window is hidden in the system tray (SW_HIDE).
+        {
+            let st_ble = Arc::clone(&state);
+            let hs_ble = Arc::clone(&hotspot);
+            let handle_ble = Arc::clone(&ble_beacon);
+            std::thread::Builder::new()
+                .name("orbitaldrop-ble-watchdog".to_string())
+                .spawn(move || loop {
+                    let (enabled, port) = st_ble
+                        .config
+                        .read()
+                        .map(|c| (c.ble_beacon_enabled, c.port))
+                        .unwrap_or((false, 54321));
+                    let server_ok = st_ble.is_server_listening();
+                    if enabled && server_ok {
+                        let (lan_ip_str, _) = st_ble.active_lan_ip();
+                        if let Ok(ip) = lan_ip_str.parse::<std::net::Ipv4Addr>() {
+                            if !ip.is_loopback() && !ip.is_unspecified() {
+                                let hs_on = hs_ble.lock().map(|g| g.active).unwrap_or(false);
+                                let flags = FLAG_HOST_LISTENING
+                                    | if hs_on { FLAG_HOTSPOT_ACTIVE } else { 0 };
+                                handle_ble.sync(true, ip, port, ble_nonce, flags);
+                            } else {
+                                handle_ble.stop();
+                            }
+                        } else {
+                            handle_ble.stop();
+                        }
+                    } else {
+                        handle_ble.stop();
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                })
+                .ok();
+        }
+
         Self {
             state,
             logo_texture: None,
@@ -365,8 +404,8 @@ impl SendMeApp {
             adb_wake_tx: Some(adb_wake_tx),
             hotspot,
             hotspot_busy,
-            ble_beacon: BleBeaconHandle::spawn(),
-            ble_nonce: rand::random(),
+            ble_beacon,
+            ble_nonce,
             _instance_guard: instance_guard,
             hwnd,
             _tray: tray,

@@ -47,16 +47,27 @@ object BleBeaconScanner {
     }
 
     fun requiredPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= 37) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                "android.permission.ACCESS_LOCAL_NETWORK",
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(Manifest.permission.BLUETOOTH_SCAN)
         } else {
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
 
-    fun hasScanPermission(context: Context): Boolean =
-        requiredPermissions().all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    fun hasBleOnlyPermission(context: Context): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Manifest.permission.BLUETOOTH_SCAN
+        } else {
+            Manifest.permission.ACCESS_FINE_LOCATION
         }
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasScanPermission(context: Context): Boolean = hasBleOnlyPermission(context)
 
     fun crc16Ccitt(bytes: ByteArray, length: Int = bytes.size): Int {
         var crc = 0xFFFF

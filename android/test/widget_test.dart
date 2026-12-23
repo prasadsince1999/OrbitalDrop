@@ -95,7 +95,8 @@ class _FakePlatformBridge extends PlatformBridge {
   Future<void> deleteCacheFile(String path) async {}
 
   @override
-  Future<List<BleBeaconHit>> scanBleBeacons() async => const [];
+  Future<List<BleBeaconHit>> scanBleBeacons({bool silent = false}) async =>
+      const [];
 
   @override
   Future<SharedIncomingPayload?> consumeInitialShare() async => null;

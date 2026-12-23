@@ -221,15 +221,24 @@ class SendMeRepository {
       }
     }
 
-    // 2. Fallback /24 LAN sweep (handles PC DHCP IP change) + trailing USB check in case ADB just attached.
-    final hosts = await api.discoverLanHosts(port: saved.port);
-    final scanIps = <String>{...hosts.map((h) => h.ip), '127.0.0.1'};
+    // 2. Fallback BLE beacon (silent, never pops a dialog) + /24 LAN sweep (handles PC DHCP IP change)
+    //    + trailing USB check in case ADB just attached.
+    final bleFuture = platform.scanBleBeacons(silent: true);
+    final lanFuture = api.discoverLanHosts(port: saved.port);
+    final discResults = await Future.wait<Object>([bleFuture, lanFuture]);
+    final bleHits = discResults[0] as List<BleBeaconHit>;
+    final hosts = discResults[1] as List<DiscoveredHost>;
+    final scanIps = <String>{
+      ...bleHits.map((b) => b.ip),
+      ...hosts.map((h) => h.ip),
+      '127.0.0.1',
+    };
     for (final ip in scanIps) {
       final candidate = saved.withResolvedHost(connectedIp: ip);
       try {
         final state = await api.fetchState(
           candidate,
-          timeout: const Duration(milliseconds: 1200),
+          timeout: const Duration(milliseconds: 1600),
         );
         final updated = saved.withResolvedHost(
           connectedIp: ip,

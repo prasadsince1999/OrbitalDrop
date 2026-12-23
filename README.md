@@ -8,7 +8,7 @@
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-F59E0B?style=flat-square" alt="PRs Welcome" /></a>
     <img src="https://img.shields.io/badge/desktop-Rust%20%2B%20Axum%20%2B%20egui-0EA5E9?style=flat-square" alt="Rust desktop host" />
     <img src="https://img.shields.io/badge/android-Flutter%20%2B%20CameraX-38BDF8?style=flat-square" alt="Flutter Android client" />
-    <img src="https://img.shields.io/badge/tests-34%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
+    <img src="https://img.shields.io/badge/tests-35%20Rust%20%7C%209%20Flutter%20passing-22C55E?style=flat-square" alt="Tests passing" />
   </p>
 
   <p>

@@ -313,8 +313,15 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
 
   Widget _buildHeader(SendMeViewModel vm, SendMePalette pal) {
     final freqLeft = 'FREQ';
+    final displayIp = vm.creds == null
+        ? null
+        : (vm.phase == ConnectionPhase.offline &&
+                  vm.creds!.isUsbBridge &&
+                  vm.creds!.preferredLanIp != null
+              ? vm.creds!.preferredLanIp!
+              : vm.creds!.ip);
     final freqRight = vm.creds != null
-        ? '${vm.creds!.ip}:${vm.creds!.port}'
+        ? '$displayIp:${vm.creds!.port}'
         : 'UNPAIRED';
     final chipDot = switch (vm.phase) {
       ConnectionPhase.connected => pal.success,
@@ -458,9 +465,17 @@ class _SendMeHomeScreenState extends State<SendMeHomeScreen> {
     final targetName = vm.creds?.deviceName ?? 'TERRA-01';
     final stage = vm.orbitalStage;
     final progress = vm.activeTransferProgress;
-    final padLabel = vm.creds?.isUsbBridge == true
+    final activeIp = vm.creds == null
+        ? null
+        : (vm.phase == ConnectionPhase.offline &&
+                  vm.creds!.isUsbBridge &&
+                  vm.creds!.preferredLanIp != null
+              ? vm.creds!.preferredLanIp!
+              : vm.creds!.ip);
+    final padLabel =
+        (vm.creds?.isUsbBridge == true && vm.phase != ConnectionPhase.offline)
         ? 'LUNA-PAD • USB'
-        : (vm.creds?.ip.startsWith('192.168.137.') == true
+        : (activeIp?.startsWith('192.168.137.') == true
               ? 'LUNA-PAD • HOT'
               : 'LUNA-PAD • LAN');
     final stageLabel = switch (stage) {

@@ -2,6 +2,18 @@
 
 All notable engineering milestones for **OrbitalDrop** (originally prototyped as `SendMe`), ordered chronologically from initial LAN discovery root-cause analysis through the current release. Every entry records what changed, bugs caught during testing, and verified test outcomes.
 
+## v25.2 — USB→Wi-Fi Failover, Silent BLE Auto-Reconnect & Firewall Profile Audit (2026-12-23)
+
+### Fixed
+- **Auto-reconnect bypassed BLE beacons (`android/lib/data/repositories/sendme_repository.dart`)**: `connectOrRecover()` previously called `api.discoverLanHosts()` directly, never listening to Windows' live BLE beacon when USB was unplugged or PC DHCP IP changed (`192.168.1.5` → `192.168.1.4`). It now runs `platform.scanBleBeacons(silent: true)` in parallel with the `/24` TCP sweep and probes beacon IPs first (`1600ms` timeout).
+- **Aggressive `/24` Wi-Fi sweep (`android/lib/data/services/sendme_api_service.dart`)**: Reduced batch concurrency (`48` → `24`) and increased TCP connect timeout (`420ms` → `900ms`) so congested 2.4 GHz Wi-Fi links (measured `106–176ms` idle ICMP RTT) do not drop or time out legitimate host probes.
+- **Android 17+ `ACCESS_LOCAL_NETWORK` & silent reconnect (`BleBeaconScanner.kt`, `MainActivity.kt`, `platform_bridge.dart`)**: Background auto-reconnect never pops permission dialogs (`silent: true`); explicit `SCAN LAN` requests `ACCESS_LOCAL_NETWORK` alongside `BLUETOOTH_SCAN` on API 37+.
+- **Background BLE beacon watchdog & stale Hotspot cleanup (`desktop/src/ui.rs`, `desktop/src/config.rs`)**: Added a 5s background watchdog thread refreshing `ble_beacon.sync()` even when the desktop window is hidden in the system tray (`SW_HIDE`), and automatically clears stale `preferred_ip: "192.168.137.1"` when the Hotspot adapter is absent.
+- **Firewall `Profiles:` coverage check (`desktop/src/firewall.rs`)**: `evaluate_firewall_output()` now requires *both* `Public` and `Private` Allow coverage (or `Any`), so a `Public`-only rule flags `Missing` and prompts `profile=any` repair instead of silently failing when Wi-Fi switches category.
+- **Honest offline Android header (`sendme_home_screen.dart`)**: Displays the saved `preferredLanIp` and `LUNA-PAD • LAN` when offline after unplugging USB instead of misleading `127.0.0.1:54321` / `LUNA-PAD • USB`.
+
+---
+
 ## v25.1 — Pixel-Locked 3-Tier Alignment & Refreshed HQ WebP Demos (2026-12-22)
 
 ### Fixed

@@ -94,6 +94,15 @@ impl AppConfig {
                     if migrated_or_recovered && paths_equal_case_insensitive(path, legacy_path) {
                         cfg.theme_dark = true;
                     }
+                    // Clear stale Hotspot preferred_ip if Hotspot adapter is no longer present.
+                    if cfg.preferred_ip.as_deref() == Some("192.168.137.1")
+                        && !crate::util::detect_lan_interfaces()
+                            .iter()
+                            .any(|i| i.ip.to_string() == "192.168.137.1")
+                    {
+                        cfg.preferred_ip = None;
+                        dirty = true;
+                    }
                     let _ = fs::create_dir_all(&cfg.downloads_dir);
                     if dirty {
                         let _ = cfg.save_to(cfg_path);

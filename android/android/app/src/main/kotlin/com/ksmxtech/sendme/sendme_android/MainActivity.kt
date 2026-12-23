@@ -184,10 +184,14 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "scanBleBeacons" -> {
+                        val silent = call.argument<Boolean>("silent") ?: false
                         if (BleBeaconScanner.hasScanPermission(this)) {
                             BleBeaconScanner.scanBurst(this) { hits ->
                                 mainHandler.post { result.success(hits) }
                             }
+                        } else if (silent) {
+                            // Never pop a permission dialog during background auto-reconnect.
+                            result.success(emptyList<Map<String, Any>>())
                         } else {
                             pendingBleResult?.success(emptyList<Map<String, Any>>())
                             pendingBleResult = result

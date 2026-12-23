@@ -146,9 +146,11 @@ class PlatformBridge {
     }
   }
 
-  Future<List<BleBeaconHit>> scanBleBeacons() async {
+  Future<List<BleBeaconHit>> scanBleBeacons({bool silent = false}) async {
     try {
-      final raw = await _channel.invokeMethod<List<dynamic>>('scanBleBeacons');
+      final raw = await _channel.invokeMethod<List<dynamic>>('scanBleBeacons', {
+        'silent': silent,
+      });
       if (raw == null) return const [];
       final out = <BleBeaconHit>[];
       for (final entry in raw) {

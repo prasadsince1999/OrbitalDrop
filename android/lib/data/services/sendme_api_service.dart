@@ -50,7 +50,7 @@ class SendMeApiService {
       }
     }
 
-    const batchSize = 48;
+    const batchSize = 24;
     for (var i = 0; i < candidateIps.length; i += batchSize) {
       final end = (i + batchSize).clamp(0, candidateIps.length);
       final batch = candidateIps.sublist(i, end);
@@ -71,7 +71,7 @@ class SendMeApiService {
       sock = await Socket.connect(
         ip,
         port,
-        timeout: const Duration(milliseconds: 420),
+        timeout: const Duration(milliseconds: 900),
       );
       sock.destroy();
     } catch (_) {
